@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.6] - 2026-11-28
 
 ### Fixed
 - Fix path traversal vulnerabilities with archives returned from registries ([GHSA-872f-xmg5-r9qw](https://github.com/pesde-pkg/pesde/security/advisories/GHSA-872f-xmg5-r9qw)) by @daimond113
@@ -254,6 +254,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Asyncify dependency linking by @daimond113
 - Use `exec` in Unix bin linking to reduce the number of processes by @daimond113
 
+[0.7.6]: https://github.com/daimond113/pesde/compare/v0.7.5%2Bregistry.0.2.3..v0.7.6%2Bregistry.0.2.4
 [0.7.5]: https://github.com/daimond113/pesde/compare/v0.7.4%2Bregistry.0.2.3..v0.7.5%2Bregistry.0.2.3
 [0.7.4]: https://github.com/daimond113/pesde/compare/v0.7.3%2Bregistry.0.2.3..v0.7.4%2Bregistry.0.2.3
 [0.7.3]: https://github.com/daimond113/pesde/compare/v0.7.2%2Bregistry.0.2.3..v0.7.3%2Bregistry.0.2.3

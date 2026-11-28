@@ -3573,7 +3573,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "pesde"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "anyhow",
  "async-compression",
@@ -3621,7 +3621,7 @@ dependencies = [
 
 [[package]]
 name = "pesde-registry"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "actix-cors",
  "actix-governor",
