@@ -1,6 +1,7 @@
 use crate::{
 	manifest::target::Target,
 	names::{wally::WallyPackageName, PackageNames},
+	path::LocalRelativePath,
 	reporters::{response_to_async_read, DownloadProgressReporter},
 	source::{
 		fs::{store_in_cas, FsEntry, PackageFs},
@@ -17,7 +18,6 @@ use crate::{
 };
 use fs_err::tokio as fs;
 use gix::Url;
-use relative_path::RelativePathBuf;
 use reqwest::header::AUTHORIZATION;
 use serde::Deserialize;
 use std::{
@@ -281,7 +281,8 @@ impl PackageSource for WallyPackageSource {
 		let archive_entries = (0..archive.file().entries().len())
 			.map(|index| {
 				let entry = archive.file().entries().get(index).unwrap();
-				let relative_path = RelativePathBuf::from_path(entry.filename().as_str()?).unwrap();
+				let relative_path = LocalRelativePath::from_path(entry.filename().as_str()?)
+					.ok_or_else(|| Self::DownloadError::PathEscape(id.to_string().into()))?;
 				Ok::<_, errors::DownloadError>((index, entry.dir()?, relative_path))
 			})
 			.collect::<Result<Vec<_>, _>>()?;
@@ -457,6 +458,10 @@ pub mod errors {
 		/// Error writing index file
 		#[error("error writing index file")]
 		WriteIndex(#[source] std::io::Error),
+
+		/// A path escapes its archive
+		#[error("path in package archive for `{0}` escapes outside")]
+		PathEscape(Box<str>),
 	}
 
 	/// Errors that can occur when getting a target from a Wally package source

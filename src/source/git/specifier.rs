@@ -1,8 +1,7 @@
-use relative_path::RelativePathBuf;
 use serde::{Deserialize, Serialize};
 use std::fmt::Display;
 
-use crate::source::DependencySpecifier;
+use crate::{path::LocalRelativePath, source::DependencySpecifier};
 
 /// The specifier for a Git dependency
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, Hash)]
@@ -19,8 +18,7 @@ pub struct GitDependencySpecifier {
 	pub rev: String,
 	/// The path of the package in the repository
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	#[cfg_attr(test, schemars(with = "Option<std::path::PathBuf>"))]
-	pub path: Option<RelativePathBuf>,
+	pub path: Option<LocalRelativePath>,
 }
 impl DependencySpecifier for GitDependencySpecifier {}
 

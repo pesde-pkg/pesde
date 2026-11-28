@@ -2,6 +2,7 @@ use crate::{
 	deser_manifest,
 	manifest::target::Target,
 	names::PackageNames,
+	path::LocalRelativePath,
 	reporters::DownloadProgressReporter,
 	source::{
 		fs::PackageFs,
@@ -13,7 +14,6 @@ use crate::{
 	},
 };
 use futures::StreamExt as _;
-use relative_path::RelativePathBuf;
 use std::collections::{BTreeMap, BTreeSet};
 use tokio::pin;
 use tracing::instrument;
@@ -77,7 +77,7 @@ impl PackageSource for WorkspacePackageSource {
 			// workspace_dir is guaranteed to be Some by the workspace_members method
 			// strip_prefix is guaranteed to be Some by same method
 			// from_path is guaranteed to be Ok because we just stripped the absolute path
-			path: RelativePathBuf::from_path(
+			path: LocalRelativePath::from_path(
 				path.strip_prefix(project.workspace_dir().unwrap_or(project.package_dir()))
 					.unwrap(),
 			)

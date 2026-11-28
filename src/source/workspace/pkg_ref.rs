@@ -1,9 +1,9 @@
-use relative_path::RelativePathBuf;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::{
 	manifest::{Alias, DependencyType},
+	path::LocalRelativePath,
 	source::{workspace::WorkspacePackageSource, DependencySpecifiers, PackageRef, PackageSources},
 };
 
@@ -11,7 +11,7 @@ use crate::{
 #[derive(Debug, Serialize, Deserialize, Clone, Eq, PartialEq)]
 pub struct WorkspacePackageRef {
 	/// The path of the package
-	pub path: RelativePathBuf,
+	pub path: LocalRelativePath,
 	/// The dependencies of the package
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	pub dependencies: BTreeMap<Alias, (DependencySpecifiers, DependencyType)>,

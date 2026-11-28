@@ -2,6 +2,7 @@ use crate::{
 	deser_manifest,
 	manifest::{target::Target, Alias, DependencyType, Manifest},
 	names::PackageNames,
+	path::LocalRelativePath,
 	reporters::DownloadProgressReporter,
 	source::{
 		fs::{store_in_cas, FsEntry, PackageFs},
@@ -19,7 +20,6 @@ use crate::{
 };
 use fs_err::tokio as fs;
 use gix::{bstr::BStr, traverse::tree::Recorder, ObjectId, Url};
-use relative_path::RelativePathBuf;
 use semver::{BuildMetadata, Version};
 use std::{
 	collections::{BTreeMap, BTreeSet},
@@ -427,7 +427,7 @@ impl PackageSource for GitPackageSource {
 					})?;
 
 					Ok::<_, errors::DownloadError>((
-						RelativePathBuf::from(entry.filepath.to_string()),
+						LocalRelativePath::new(&entry.filepath.to_string()).unwrap(),
 						if matches!(object.kind, gix::object::Kind::Tree) {
 							None
 						} else {
@@ -529,9 +529,9 @@ impl PackageSource for GitPackageSource {
 
 /// Errors that can occur when interacting with the Git package source
 pub mod errors {
+	use super::*;
 	use crate::manifest::target::TargetKind;
 	use gix::ObjectId;
-	use relative_path::RelativePathBuf;
 	use thiserror::Error;
 
 	/// Errors that can occur when resolving a package from a Git package source
@@ -592,13 +592,13 @@ pub mod errors {
 		#[error("error reading tree entry for repository {0} at {1}")]
 		ReadTreeEntry(
 			Box<gix::Url>,
-			RelativePathBuf,
+			LocalRelativePath,
 			#[source] gix::object::find::existing::Error,
 		),
 
 		/// No entry was found at the specified path
 		#[error("no entry found at path {1} in repository {0}")]
-		NoEntryAtPath(Box<gix::Url>, RelativePathBuf),
+		NoEntryAtPath(Box<gix::Url>, LocalRelativePath),
 
 		/// An error occurred parsing an entry to object
 		#[error("error parsing an entry to object for repository {0}")]

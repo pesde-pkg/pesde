@@ -1,11 +1,11 @@
 use std::path::Path;
 
-use relative_path::RelativePathBuf;
 use serde::Deserialize;
 
 use crate::{
 	engine::runtime::Engines,
 	manifest::target::Target,
+	path::LocalRelativePath,
 	scripts::{execute_script, ExecuteScriptHooks, ScriptName},
 	source::{
 		traits::GetTargetOptions,
@@ -20,7 +20,7 @@ use tracing::instrument;
 #[serde(rename_all = "camelCase")]
 struct SourcemapNode {
 	#[serde(default)]
-	file_paths: Vec<RelativePathBuf>,
+	file_paths: Vec<LocalRelativePath>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -36,7 +36,7 @@ async fn find_lib_path(
 	project: &Project,
 	engines: &Engines,
 	package_dir: &Path,
-) -> Result<Option<RelativePathBuf>, errors::GetTargetError> {
+) -> Result<Option<LocalRelativePath>, errors::GetTargetError> {
 	let Some(result) = execute_script(
 		ScriptName::SourcemapGenerator,
 		project,
@@ -72,7 +72,7 @@ pub(crate) async fn get_target(
 
 	let lib = find_lib_path(project, engines, path)
 		.await?
-		.or_else(|| Some(RelativePathBuf::from(LINK_LIB_NO_FILE_FOUND)));
+		.or_else(|| Some(LocalRelativePath::new(LINK_LIB_NO_FILE_FOUND).unwrap()));
 	let build_files = Default::default();
 
 	let manifest = path.join(WALLY_MANIFEST_FILE_NAME);

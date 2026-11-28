@@ -12,11 +12,11 @@ use pesde::{
 	linking::generator::{generate_bin_linking_module, get_bin_require_path},
 	manifest::{Alias, Manifest},
 	names::{PackageName, PackageNames},
+	path::LocalRelativePath,
 	scripts::parse_script,
 	source::traits::{GetTargetOptions, PackageRef as _, PackageSource as _, RefreshOptions},
 	Project, MANIFEST_FILE_NAME,
 };
-use relative_path::{RelativePath, RelativePathBuf};
 use std::{
 	collections::HashSet, env::current_dir, ffi::OsString, io::Write as _, path::Path, sync::Arc,
 };
@@ -59,7 +59,7 @@ impl RunCommand {
 						root,
 						&get_bin_require_path(
 							&tempdir,
-							RelativePath::from_path(
+							&LocalRelativePath::from_path(
 								file_path
 									.file_name()
 									.unwrap()
@@ -183,8 +183,7 @@ impl RunCommand {
 			}
 		}
 
-		let relative_path = RelativePathBuf::from(package_or_script);
-		let path = relative_path.to_path(project.package_dir());
+		let path = project.package_dir().join(package_or_script);
 
 		if fs::metadata(&path).await.is_err() {
 			anyhow::bail!("path `{}` does not exist", path.display());

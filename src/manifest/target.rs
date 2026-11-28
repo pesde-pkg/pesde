@@ -1,5 +1,4 @@
-use crate::ser_display_deser_fromstr;
-use relative_path::{RelativePath, RelativePathBuf};
+use crate::{path::LocalRelativePath, ser_display_deser_fromstr};
 use serde::{Deserialize, Serialize};
 use std::{
 	collections::{BTreeMap, BTreeSet},
@@ -93,8 +92,7 @@ pub enum Target {
 	Roblox {
 		/// The path to the lib export file
 		#[serde(default, skip_serializing_if = "Option::is_none")]
-		#[cfg_attr(test, schemars(with = "Option<std::path::PathBuf>"))]
-		lib: Option<RelativePathBuf>,
+		lib: Option<LocalRelativePath>,
 		/// The files to include in the sync tool's config
 		#[serde(default)]
 		build_files: BTreeSet<String>,
@@ -103,8 +101,7 @@ pub enum Target {
 	RobloxServer {
 		/// The path to the lib export file
 		#[serde(default, skip_serializing_if = "Option::is_none")]
-		#[cfg_attr(test, schemars(with = "Option<std::path::PathBuf>"))]
-		lib: Option<RelativePathBuf>,
+		lib: Option<LocalRelativePath>,
 		/// The files to include in the sync tool's config
 		#[serde(default)]
 		build_files: BTreeSet<String>,
@@ -113,31 +110,25 @@ pub enum Target {
 	Lune {
 		/// The path to the lib export file
 		#[serde(default, skip_serializing_if = "Option::is_none")]
-		#[cfg_attr(test, schemars(with = "Option<std::path::PathBuf>"))]
-		lib: Option<RelativePathBuf>,
+		lib: Option<LocalRelativePath>,
 		/// The path to the bin export file
 		#[serde(default, skip_serializing_if = "Option::is_none")]
-		#[cfg_attr(test, schemars(with = "Option<std::path::PathBuf>"))]
-		bin: Option<RelativePathBuf>,
+		bin: Option<LocalRelativePath>,
 		/// The exported scripts
 		#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-		#[cfg_attr(test, schemars(with = "BTreeMap<String, std::path::PathBuf>"))]
-		scripts: BTreeMap<String, RelativePathBuf>,
+		scripts: BTreeMap<String, LocalRelativePath>,
 	},
 	/// A Luau target
 	Luau {
 		/// The path to the lib export file
 		#[serde(default, skip_serializing_if = "Option::is_none")]
-		#[cfg_attr(test, schemars(with = "Option<std::path::PathBuf>"))]
-		lib: Option<RelativePathBuf>,
+		lib: Option<LocalRelativePath>,
 		/// The path to the bin export file
 		#[serde(default, skip_serializing_if = "Option::is_none")]
-		#[cfg_attr(test, schemars(with = "Option<std::path::PathBuf>"))]
-		bin: Option<RelativePathBuf>,
+		bin: Option<LocalRelativePath>,
 		/// The exported scripts
 		#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-		#[cfg_attr(test, schemars(with = "BTreeMap<String, std::path::PathBuf>"))]
-		scripts: BTreeMap<String, RelativePathBuf>,
+		scripts: BTreeMap<String, LocalRelativePath>,
 	},
 }
 
@@ -155,23 +146,23 @@ impl Target {
 
 	/// Returns the path to the lib export file
 	#[must_use]
-	pub fn lib_path(&self) -> Option<&RelativePath> {
+	pub fn lib_path(&self) -> Option<&LocalRelativePath> {
 		match self {
-			Target::Roblox { lib, .. } => lib.as_deref(),
-			Target::RobloxServer { lib, .. } => lib.as_deref(),
-			Target::Lune { lib, .. } => lib.as_deref(),
-			Target::Luau { lib, .. } => lib.as_deref(),
+			Target::Roblox { lib, .. } => lib.as_ref(),
+			Target::RobloxServer { lib, .. } => lib.as_ref(),
+			Target::Lune { lib, .. } => lib.as_ref(),
+			Target::Luau { lib, .. } => lib.as_ref(),
 		}
 	}
 
 	/// Returns the path to the bin export file
 	#[must_use]
-	pub fn bin_path(&self) -> Option<&RelativePath> {
+	pub fn bin_path(&self) -> Option<&LocalRelativePath> {
 		match self {
 			Target::Roblox { .. } => None,
 			Target::RobloxServer { .. } => None,
-			Target::Lune { bin, .. } => bin.as_deref(),
-			Target::Luau { bin, .. } => bin.as_deref(),
+			Target::Lune { bin, .. } => bin.as_ref(),
+			Target::Luau { bin, .. } => bin.as_ref(),
 		}
 	}
 
@@ -187,7 +178,7 @@ impl Target {
 
 	/// Returns the scripts exported by this target
 	#[must_use]
-	pub fn scripts(&self) -> Option<&BTreeMap<String, RelativePathBuf>> {
+	pub fn scripts(&self) -> Option<&BTreeMap<String, LocalRelativePath>> {
 		match self {
 			Target::Lune { scripts, .. } => Some(scripts),
 			Target::Luau { scripts, .. } => Some(scripts),

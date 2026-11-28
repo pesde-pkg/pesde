@@ -17,12 +17,12 @@ use pesde::{
 		DependencyType, Manifest,
 	},
 	names::{PackageName, PackageNames},
+	path::LocalRelativePath,
 	source::{
 		ids::VersionId, specifiers::DependencySpecifiers, workspace::specifier::VersionTypeOrReq,
 	},
 	AuthConfig, Project, DEFAULT_INDEX_NAME,
 };
-use relative_path::RelativePathBuf;
 use semver::Version;
 use std::{
 	collections::{BTreeMap, HashMap, HashSet},
@@ -265,7 +265,7 @@ pub fn shift_project_dir(project: &Project, pkg_dir: PathBuf) -> Project {
 pub async fn run_on_workspace_members<F: Future<Output = anyhow::Result<()>>>(
 	project: &Project,
 	f: impl Fn(Project) -> F,
-) -> anyhow::Result<BTreeMap<PackageName, BTreeMap<TargetKind, RelativePathBuf>>> {
+) -> anyhow::Result<BTreeMap<PackageName, BTreeMap<TargetKind, LocalRelativePath>>> {
 	// this might seem counterintuitive, but remember that
 	// the presence of a workspace dir means that this project is a member of one
 	if project.workspace_dir().is_some() {
@@ -275,14 +275,15 @@ pub async fn run_on_workspace_members<F: Future<Output = anyhow::Result<()>>>(
 	let members_future = project.workspace_members(true).await?;
 	pin!(members_future);
 
-	let mut results = BTreeMap::<PackageName, BTreeMap<TargetKind, RelativePathBuf>>::new();
+	let mut results = BTreeMap::<PackageName, BTreeMap<TargetKind, LocalRelativePath>>::new();
 
 	while let Some((path, manifest)) = members_future.next().await.transpose()? {
 		let relative_path =
-			RelativePathBuf::from_path(path.strip_prefix(project.package_dir()).unwrap()).unwrap();
+			LocalRelativePath::from_path(path.strip_prefix(project.package_dir()).unwrap())
+				.unwrap();
 
 		// don't run on the current workspace root
-		if relative_path != "" {
+		if &*relative_path != "" {
 			f(shift_project_dir(project, path)).await?;
 		}
 

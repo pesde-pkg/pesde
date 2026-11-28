@@ -26,7 +26,6 @@ use pesde::{
 	},
 	Project, RefreshedSources, DEFAULT_INDEX_NAME, MANIFEST_FILE_NAME,
 };
-use relative_path::RelativePath;
 use reqwest::{header::AUTHORIZATION, StatusCode};
 use semver::VersionReq;
 use std::{
@@ -209,14 +208,8 @@ impl PublishCommand {
 		let mut display_build_files: Vec<String> = vec![];
 
 		let (lib_path, bin_path, scripts, target_kind) = (
-			manifest
-				.target
-				.lib_path()
-				.map(RelativePath::to_relative_path_buf),
-			manifest
-				.target
-				.bin_path()
-				.map(RelativePath::to_relative_path_buf),
+			manifest.target.lib_path().cloned(),
+			manifest.target.bin_path().cloned(),
 			manifest.target.scripts().cloned(),
 			manifest.target.kind(),
 		);
@@ -599,7 +592,8 @@ info: otherwise, the file was deemed unnecessary, if you don't understand why, p
 			);
 
 			if !self.dry_run
-				&& !self.yes && !inquire::Confirm::new("is this information correct?").prompt()?
+				&& !self.yes
+				&& !inquire::Confirm::new("is this information correct?").prompt()?
 			{
 				println!("\n{}", ERROR_STYLE.apply_to("publish aborted"));
 

@@ -46,6 +46,7 @@ pub mod names;
 /// Patching packages
 #[cfg(feature = "patches")]
 pub mod patches;
+pub mod path;
 pub mod reporters;
 /// Resolving packages
 pub mod resolver;

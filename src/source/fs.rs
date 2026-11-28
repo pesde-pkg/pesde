@@ -1,10 +1,10 @@
 use crate::{
 	manifest::target::TargetKind,
+	path::LocalRelativePath,
 	source::{ADDITIONAL_FORBIDDEN_FILES, IGNORED_DIRS, IGNORED_FILES},
 	util,
 };
 use fs_err::tokio as fs;
-use relative_path::RelativePathBuf;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use std::{
@@ -37,7 +37,7 @@ pub enum FsEntry {
 #[serde(untagged)]
 pub enum PackageFs {
 	/// A package stored in the CAS
-	Cas(BTreeMap<RelativePathBuf, FsEntry>),
+	Cas(BTreeMap<LocalRelativePath, FsEntry>),
 	/// A package that's to be copied
 	Copy(PathBuf, TargetKind),
 }
@@ -119,7 +119,7 @@ pub(crate) async fn store_in_cas<R: tokio::io::AsyncRead + Unpin, P: AsRef<Path>
 }
 
 async fn package_fs_cas(
-	entries: BTreeMap<RelativePathBuf, FsEntry>,
+	entries: BTreeMap<LocalRelativePath, FsEntry>,
 	destination: &Path,
 	cas_dir_path: &Path,
 	link: bool,

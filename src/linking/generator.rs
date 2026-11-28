@@ -1,11 +1,13 @@
 use std::path::{Component, Path};
 
-use crate::manifest::{target::TargetKind, Manifest};
+use crate::{
+	manifest::{target::TargetKind, Manifest},
+	path::LocalRelativePath,
+};
 use full_moon::{
 	ast::luau::{ExportedTypeDeclaration, ExportedTypeFunction},
 	visitors::Visitor,
 };
-use relative_path::RelativePath;
 use tracing::instrument;
 
 struct TypeVisitor {
@@ -147,7 +149,7 @@ fn luau_style_path(path: &Path) -> String {
 pub fn get_lib_require_path(
 	target: TargetKind,
 	base_dir: &Path,
-	lib_file: &RelativePath,
+	lib_file: &LocalRelativePath,
 	destination_dir: &Path,
 	use_new_structure: bool,
 	root_container_dir: &Path,
@@ -227,7 +229,7 @@ return require({require_path})",
 #[must_use]
 pub fn get_bin_require_path(
 	base_dir: &Path,
-	bin_file: &RelativePath,
+	bin_file: &LocalRelativePath,
 	destination_dir: &Path,
 ) -> String {
 	let path = pathdiff::diff_paths(destination_dir, base_dir).unwrap();
@@ -248,7 +250,7 @@ pub fn generate_script_linking_module(require_path: &str) -> String {
 #[must_use]
 pub fn get_script_require_path(
 	base_dir: &Path,
-	script_file: &RelativePath,
+	script_file: &LocalRelativePath,
 	destination_dir: &Path,
 ) -> String {
 	let path = pathdiff::diff_paths(destination_dir, base_dir).unwrap();

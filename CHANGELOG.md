@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Fix path traversal vulnerabilities with archives returned from registries ([GHSA-872f-xmg5-r9qw](https://github.com/pesde-pkg/pesde/security/advisories/GHSA-872f-xmg5-r9qw)) by @daimond113
+  - Thank you @kta1kri for reporting this issue!
+
 ## [0.7.5] - 2026-11-22
 ### Fixed
 - Fix `--help` and `--version` failing due to an invalid manifest or config by @Companion

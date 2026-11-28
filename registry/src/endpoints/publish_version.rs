@@ -11,8 +11,10 @@ use actix_web::{web, web::Bytes, HttpResponse};
 use async_compression::Level;
 use convert_case::{Case, Casing as _};
 use fs_err::tokio as fs;
+use futures::TryStreamExt as _;
 use pesde::{
 	manifest::{DependencyType, Manifest},
+	path::{relative_path, LocalRelativePath},
 	source::{
 		git_index::GitBasedSource as _,
 		ids::VersionId,
@@ -65,7 +67,33 @@ pub async fn publish_package(
 		let mut decoder = async_compression::tokio::bufread::GzipDecoder::new(Cursor::new(&bytes));
 		let mut archive = tokio_tar::Archive::new(&mut decoder);
 
-		archive.unpack(package_dir.path()).await?;
+		let mut entries = archive.entries()?;
+		while let Some(mut entry) = entries.try_next().await? {
+			if entry.header().entry_type().is_symlink() {
+				let forbidden = entry.link_name()?.is_none_or(|target| {
+					relative_path::RelativePath::from_path(&target)
+						.ok()
+						.and_then(LocalRelativePath::new)
+						.is_none()
+				});
+
+				if forbidden {
+					return Err(RegistryError::InvalidArchive(
+						"archive contains illegal symlink target".into(),
+					));
+				}
+			}
+
+			let safe_path = relative_path::RelativePath::from_path(entry.path()?.as_ref())
+				.ok()
+				.and_then(LocalRelativePath::new);
+
+			if safe_path.is_none() || !entry.unpack_in(package_dir.path()).await? {
+				return Err(RegistryError::InvalidArchive(
+					"archive contains illegal file paths".into(),
+				));
+			}
+		}
 	}
 
 	let mut manifest = None::<Manifest>;

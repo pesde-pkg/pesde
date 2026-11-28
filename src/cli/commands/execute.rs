@@ -202,7 +202,7 @@ impl ExecuteCommand {
 				anyhow::Ok((
 					tempdir,
 					compatible_runtime(entry.target.kind(), &engines)?,
-					bin_path.to_relative_path_buf(),
+					bin_path.clone(),
 				))
 			},
 		)

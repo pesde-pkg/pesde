@@ -1,5 +1,4 @@
 use gix::Url;
-use relative_path::RelativePathBuf;
 use reqwest::header::{ACCEPT, AUTHORIZATION};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -19,6 +18,7 @@ use crate::{
 		Alias, DependencyType,
 	},
 	names::{PackageName, PackageNames},
+	path::LocalRelativePath,
 	reporters::{response_to_async_read, DownloadProgressReporter},
 	source::{
 		fs::{store_in_cas, FsEntry, PackageFs},
@@ -272,11 +272,13 @@ impl PackageSource for PesdePackageSource {
 			.map_err(errors::DownloadError::Unpack)?
 		{
 			let path =
-				RelativePathBuf::from_path(entry.path().map_err(errors::DownloadError::Unpack)?)
-					.unwrap();
+				LocalRelativePath::from_path(entry.path().map_err(errors::DownloadError::Unpack)?)
+					.ok_or_else(|| Self::DownloadError::PathEscape(id.to_string().into()))?;
 			let name = path.file_name().unwrap_or("");
 
-			if entry.header().entry_type().is_dir() {
+			let entry_type = entry.header().entry_type();
+
+			if entry_type.is_dir() {
 				if IGNORED_DIRS.contains(&name) {
 					continue;
 				}
@@ -284,6 +286,20 @@ impl PackageSource for PesdePackageSource {
 				entries.insert(path, FsEntry::Directory);
 
 				continue;
+			} else if entry_type.is_symlink() {
+				let forbidden = entry
+					.link_name()
+					.map_err(errors::DownloadError::Unpack)?
+					.is_none_or(|target| {
+						relative_path::RelativePath::from_path(&target)
+							.ok()
+							.and_then(LocalRelativePath::new)
+							.is_none()
+					});
+
+				if forbidden {
+					return Err(Self::DownloadError::PathEscape(id.to_string().into()));
+				}
 			}
 
 			if IGNORED_FILES.contains(&name) {
@@ -640,6 +656,10 @@ pub mod errors {
 		/// Error writing index file
 		#[error("error reading index file")]
 		ReadIndex(#[source] std::io::Error),
+
+		/// A path escapes its archive
+		#[error("path in package archive for `{0}` escapes outside")]
+		PathEscape(Box<str>),
 	}
 
 	/// Errors that can occur when getting the target for a package from a pesde package source
