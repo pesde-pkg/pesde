@@ -17,7 +17,7 @@ use pesde::source::PackageId;
 use pesde::source::PackageSource;
 use pesde::source::ResolveResult;
 use pesde::source::SourceError;
-use pesde::vfs::PackageStorer;
+use pesde::tree::PackageTree;
 use pesde::vfs::VfsPath;
 use tokio::io::AsyncReadExt as _;
 use tokio::task::spawn_blocking;
@@ -25,6 +25,8 @@ use tracing::instrument;
 
 use crate::cli::dirs::cache_dir;
 use crate::cli::impls::local_package::LocalPackage;
+use crate::cli::impls::store::CasPackageStorer;
+use crate::cli::impls::store::FsStore;
 use crate::cli::impls::vfs::FsVfs;
 
 const REFSPECS: &[&str] = &[
@@ -37,6 +39,7 @@ pub struct GixGitPackageSource {
 	repo_url: Url,
 	path: Box<Path>,
 	vfs: Arc<FsVfs>,
+	store: Arc<FsStore>,
 }
 
 struct Checkout {
@@ -45,7 +48,7 @@ struct Checkout {
 }
 
 impl GixGitPackageSource {
-	pub async fn new(repo_url: Url) -> anyhow::Result<Self> {
+	pub async fn new(repo_url: Url, store: Arc<FsStore>) -> anyhow::Result<Self> {
 		let cache_dir = cache_dir()?;
 		let path = cache_dir
 			.join("git_repos")
@@ -129,6 +132,7 @@ impl GixGitPackageSource {
 			repo_url,
 			path,
 			vfs,
+			store,
 		})
 	}
 
@@ -254,18 +258,49 @@ impl PackageSource for GixGitPackageSource {
 
 		let id = PackageId::Git(url, commit.to_string().into(), path);
 
-		Ok(ResolveResult::Found(
-			stream::iter(std::iter::once(Ok::<_, SourceError>((id, None)))).boxed(),
-		))
+		self.store
+			.cache_resolved(ResolveResult::Found(
+				stream::iter(std::iter::once(Ok::<_, SourceError>((id, None)))).boxed(),
+			))
+			.await
 	}
 
-	#[instrument(skip(self, reporter, to), level = "debug")]
-	async fn download(
+	async fn tree(
 		&self,
 		package_id: &PackageId,
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
-		to: &mut dyn PackageStorer,
-	) -> Result<(), SourceError> {
+	) -> Result<Box<dyn PackageTree>, SourceError> {
+		self.store
+			.get_or_fetch(package_id, &*reporter, async |to| {
+				self.fetch(package_id, reporter.clone(), to).await
+			})
+			.await
+	}
+
+	#[instrument(skip(self), level = "debug")]
+	async fn inspect(&self, package_id: &PackageId) -> Result<InspectResult, SourceError> {
+		self.store
+			.cached_inspect(package_id, async {
+				let checkout = self.locate(package_id).await?;
+
+				let result = checkout.package.inspect(package_id).await;
+
+				remove_checkout(&checkout.dir).await;
+
+				result
+			})
+			.await
+	}
+}
+
+impl GixGitPackageSource {
+	#[instrument(skip(self, reporter, to), level = "debug")]
+	async fn fetch(
+		&self,
+		package_id: &PackageId,
+		reporter: Arc<dyn DownloadProgressReporter + 'static>,
+		to: &mut CasPackageStorer,
+	) -> anyhow::Result<()> {
 		let checkout = self.locate(package_id).await?;
 		let package_dir = checkout
 			.package
@@ -310,7 +345,7 @@ impl PackageSource for GixGitPackageSource {
 
 					#[expect(clippy::filetype_is_file)]
 					if file_type.is_dir() {
-						to.directory_at(path.clone()).await?;
+						to.directory_at(path.clone());
 						stack.push(path);
 					} else if file_type.is_file() {
 						let mut source = tokio::fs::File::open(&entry_path)
@@ -350,17 +385,6 @@ impl PackageSource for GixGitPackageSource {
 		result?;
 
 		Ok(())
-	}
-
-	#[instrument(skip(self), level = "debug")]
-	async fn inspect(&self, package_id: &PackageId) -> Result<InspectResult, SourceError> {
-		let checkout = self.locate(package_id).await?;
-
-		let result = checkout.package.inspect(package_id).await;
-
-		remove_checkout(&checkout.dir).await;
-
-		Ok(result?)
 	}
 }
 

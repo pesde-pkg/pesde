@@ -1,5 +1,6 @@
 //! Full project setup process - downloading packages and linking them
 use crate::Error;
+use crate::Importer;
 use crate::Project;
 use crate::Resolution;
 use crate::Result;
@@ -7,12 +8,20 @@ use crate::Result;
 use crate::link::LinkVfs;
 use crate::link::PackageLinkContext;
 use crate::link::PackageStructure;
+use crate::link::Shim;
 use crate::registry::manifest::DependencyType;
 use crate::reporters::DownloadProgressReporter;
 use crate::reporters::DownloadsReporter;
 use crate::reporters::PatchesReporter;
+use crate::scripts::hooks::Hook as _;
+use crate::scripts::hooks::Placement;
+use crate::scripts::hooks::PostInstallHook;
+use crate::scripts::hooks::PostInstallInput;
+use crate::scripts::hooks::PreInstallHook;
+use crate::scripts::hooks::PreInstallInput;
+use crate::scripts::hooks::PreInstallOutput;
+use crate::scripts::hooks::PreInstallPackage;
 use crate::source::PackageId;
-use crate::source::PackageSource;
 
 use futures::StreamExt as _;
 use futures::TryStreamExt as _;
@@ -138,37 +147,25 @@ impl Project {
 		} = options;
 
 		if force {
-			tracing::debug!("force install enabled, cleaning dependencies directories");
+			tracing::debug!("force install enabled, resetting the installation state");
 
 			let mut tasks = resolution
 				.importers
 				.keys()
 				.map(|importer| {
-					let member = self.member(importer.clone());
-					let link_vfs = LinkVfs::new(member);
+					let link_vfs = LinkVfs::new(self.member(importer.clone()), Arc::default());
 
-					async move { link_vfs.clean_dependencies_dir().await }
+					async move { link_vfs.reset().await }
 				})
-				.collect::<JoinSet<_>>();
+				.collect::<FuturesUnordered<_>>();
 
-			while let Some(task) = tasks.join_next().await {
-				task.unwrap()?;
-			}
-
-			tracing::debug!("cleaned dependencies directories");
+			while tasks.try_next().await?.is_some() {}
 		}
 
-		struct InstalledPackage {
-			used_by: Vec<LinkVfs>,
-			source: Option<Arc<dyn PackageSource>>,
-			structure: PackageStructure,
-		}
-
-		// step 1. install packages into their subprojects'
-		let mut importer_deps = HashMap::<PackageId, Vec<LinkVfs>>::new();
-		let mut visited = HashSet::new();
+		let mut closures = HashMap::<&Importer, HashSet<PackageId>>::new();
 		let mut queue = vec![];
 		for (importer, graph_importer) in &resolution.importers {
+			let mut closure = HashSet::new();
 			queue.extend(
 				graph_importer
 					.dependencies
@@ -179,7 +176,7 @@ impl Project {
 
 			while let Some(pkg_id) = queue.pop() {
 				if let Some(node) = resolution.graph.get(&pkg_id)
-					&& visited.insert(pkg_id)
+					&& closure.insert(pkg_id)
 				{
 					for (dep_id, dep_ty) in node.dependencies.values() {
 						// don't need to download dev dependencies of dependencies
@@ -191,164 +188,210 @@ impl Project {
 				}
 			}
 
-			for id in visited.drain() {
-				let member = self.member(importer.clone());
-				let link_vfs = LinkVfs::new(member);
-
-				importer_deps.entry(id).or_default().push(link_vfs);
-			}
+			closures.insert(importer, closure);
 		}
 
-		let mut installed_packages = HashMap::<PackageId, InstalledPackage>::new();
-		let mut tasks = JoinSet::new();
-		for id in importer_deps.keys() {
-			let id = id.clone();
+		let placements = {
+			let mut tasks = resolution
+				.importers
+				.iter()
+				.map(|(importer, graph_importer)| {
+					let closure = &closures[importer];
 
-			if let Some(structure) = resolution.graph[&id].structure.clone() {
-				installed_packages.insert(
-					id,
-					InstalledPackage {
-						used_by: Vec::new(),
-						source: None,
-						structure,
-					},
-				);
-			} else {
-				let project = self.clone();
+					let packages = closure
+						.iter()
+						.map(|id| {
+							let node = &resolution.graph[id];
 
-				tasks.spawn(async move {
-					let source = project
-						.source_provider()
-						.get(&id.source_id())
-						.await
-						.map_err(Error::source)?;
+							(
+								id.clone(),
+								PreInstallPackage {
+									aliases: graph_importer
+										.dependencies
+										.iter()
+										.filter(|(_, (dep_id, _, ty))| {
+											dep_id == id && install_dependencies_mode.fits(*ty)
+										})
+										.map(|(alias, _)| alias.clone())
+										.collect(),
+									dependencies: node
+										.dependencies
+										.iter()
+										.filter(|(_, (_, ty))| *ty != DependencyType::Dev)
+										.map(|(alias, (dep_id, _))| (alias.clone(), dep_id.clone()))
+										.collect(),
+									dir: match id {
+										PackageId::Workspace(member) => Some(importer.diff(member)),
+										_ => None,
+									},
+								},
+							)
+						})
+						.collect();
 
-					let inspect_result = source.inspect(&id).await.map_err(Error::source)?;
-					Ok::<_, Error>((
-						id,
-						InstalledPackage {
-							used_by: Vec::new(),
-							source: Some(source),
-							structure: inspect_result.structure,
-						},
-					))
-				});
-			}
-		}
+					let input = PreInstallInput {
+						importer: importer.clone(),
+						packages,
+					};
 
-		while let Some(task) = tasks.join_next().await {
-			let (id, installed_package) = task.unwrap()?;
-			installed_packages.insert(id, installed_package);
-		}
-
-		tracing::debug!("stored all installed packages, proceeding to download");
-
-		let graph_to_download = if force {
-			importer_deps
-		} else {
-			let mut tasks = importer_deps
-				.into_iter()
-				.flat_map(|(id, users)| {
-					users
-						.into_iter()
-						.map(move |link_vfs| (link_vfs, id.clone()))
-				})
-				.map(|(link_vfs, id)| {
 					async move {
-						// if id.pkg_ref().is_local() {
-						// 	return (importer, id, false);
-						// }
+						let output = self
+							.run_hook::<PreInstallHook>(importer, &input)
+							.await?
+							.unwrap_or_default();
 
-						let result = link_vfs.package_dir_exists(&id).await;
-						(link_vfs, id, result)
+						for id in output.placements.keys() {
+							if !closure.contains(id) {
+								return Err(Error::hook_output(
+									importer.clone(),
+									PreInstallHook::NAME,
+									format!("`{id}` is not installed into this member"),
+								));
+							}
+						}
+
+						Ok::<_, Error>((importer, output))
 					}
 				})
-				.collect::<JoinSet<_>>();
+				.collect::<FuturesUnordered<_>>();
 
-			let mut deps_to_download = HashMap::<PackageId, Vec<LinkVfs>>::new();
-			while let Some(task) = tasks.join_next().await {
-				let (link_vfs, id, installed) = task.unwrap();
-				if installed? {
-					installed_packages
-						.get_mut(&id)
-						.unwrap()
-						.used_by
-						.push(link_vfs);
-					continue;
-				}
-
-				deps_to_download.entry(id).or_default().push(link_vfs);
+			let mut placements = HashMap::<&Importer, PreInstallOutput>::new();
+			while let Some((importer, output)) = tasks.try_next().await? {
+				placements.insert(importer, output);
 			}
 
-			deps_to_download
+			placements
 		};
 
-		let mut tasks = graph_to_download
+		struct InstalledPackage {
+			used_by: Vec<LinkVfs>,
+			structure: PackageStructure,
+		}
+
+		impl InstalledPackage {
+			fn is_used_by(&self, importer: &Importer) -> bool {
+				self.used_by
+					.iter()
+					.any(|link_vfs| link_vfs.member.importer() == importer)
+			}
+		}
+
+		// step 1. install packages into their subprojects
+		let subprojects = resolution
+			.importers
+			.keys()
+			.map(|importer| {
+				let manual = placements[importer]
+					.placements
+					.iter()
+					.filter(|(_, placement)| **placement == Placement::Manual)
+					.map(|(id, _)| id.clone())
+					.collect();
+
+				(
+					importer,
+					LinkVfs::new(self.member(importer.clone()), Arc::new(manual)),
+				)
+			})
+			.collect::<HashMap<_, _>>();
+
+		let mut importer_deps = HashMap::<PackageId, Vec<LinkVfs>>::new();
+		for (importer, closure) in closures {
+			for id in closure {
+				importer_deps
+					.entry(id)
+					.or_default()
+					.push(subprojects[importer].clone());
+			}
+		}
+
+		let mut tasks = importer_deps
 			.into_iter()
-			.map(|(package_id, needing_install)| {
+			.map(|(package_id, consumers)| {
 				let span = tracing::info_span!("install", package_id = package_id.to_string());
 
 				let reporter = reporter.clone();
 
-				let mut installed = installed_packages.remove(&package_id).unwrap();
+				let structure = resolution.graph[&package_id].structure.clone();
 
 				let project = self.clone();
 
 				async move {
-					let mut consumers = needing_install.iter();
-					// doesn't matter which one, we use it to atomically probe whether we need to download the package
-					let first_link_vfs = consumers.next().unwrap();
+					let source = project
+						.source_provider()
+						.get(&package_id.source_id())
+						.await
+						.map_err(Error::source)?;
 
-					let source = match installed.source.take() {
-						Some(source) => source,
-						None => project
-							.source_provider()
-							.get(&package_id.source_id())
-							.await
-							.map_err(Error::source)?,
+					let structure = match structure {
+						Some(structure) => structure,
+						None => {
+							source
+								.inspect(&package_id)
+								.await
+								.map_err(Error::source)?
+								.structure
+						}
 					};
 
-					let storer = first_link_vfs
-						.install_package(&package_id, &installed.structure, true)
-						.await?;
+					let (needing_install, mut used_by) = {
+						let mut tasks = consumers
+							.iter()
+							.map(async |link_vfs| {
+								let needs = link_vfs.needs_install(&package_id).await?;
+								Ok::<_, Error>((link_vfs, needs))
+							})
+							.collect::<FuturesUnordered<_>>();
 
-					if let Some(mut storer) = storer {
+						let mut needing_install = vec![];
+						let mut used_by = vec![];
+						while let Some((link_vfs, needs_install)) = tasks.try_next().await? {
+							if needs_install {
+								needing_install.push(link_vfs.clone());
+							} else {
+								used_by.push(link_vfs.clone());
+							}
+						}
+
+						(needing_install, used_by)
+					};
+
+					if !needing_install.is_empty() {
 						tracing::debug!("downloading");
 
 						let progress_reporter = reporter.map_or_else(
 							|| Arc::new(()) as Arc<dyn DownloadProgressReporter + 'static>,
 							|reporter| Arc::new(reporter.report_download(package_id.to_string())),
 						);
-						progress_reporter.report_start();
 
-						source
-							.download(&package_id, progress_reporter, &mut *storer)
+						let tree = source
+							.tree(&package_id, progress_reporter)
 							.await
 							.map_err(Error::source)?;
 
 						tracing::debug!("downloaded");
 
-						storer.commit().await.map_err(Error::source)?;
+						{
+							let mut tasks = needing_install
+								.iter()
+								.map(|link_vfs| {
+									link_vfs.install_package(&package_id, &structure, &*tree)
+								})
+								.collect::<FuturesUnordered<_>>();
+
+							while tasks.try_next().await?.is_some() {}
+						}
+
+						used_by.extend(needing_install);
 					}
 
-					{
-						let mut tasks = consumers
-							.map(|link_vfs| {
-								link_vfs.install_package(&package_id, &installed.structure, false)
-							})
-							.collect::<FuturesUnordered<_>>();
-
-						while tasks.try_next().await?.is_some() {}
-					}
-
-					installed.used_by.extend(needing_install);
-
-					Ok((package_id, installed))
+					Ok((package_id, InstalledPackage { used_by, structure }))
 				}
 				.instrument(span)
 			})
 			.collect::<JoinSet<Result<_>>>();
 
+		let mut installed_packages = HashMap::<PackageId, InstalledPackage>::new();
 		while let Some(task) = tasks.join_next().await {
 			let (id, installed) = task.unwrap()?;
 			installed_packages.insert(id, installed);
@@ -359,63 +402,79 @@ impl Project {
 		// TODO: apply patches
 		// TODO: reconsider how packagestructure works/where it originates from.
 
+		// step 2. remove packages left over from the previous install
+		let mut tasks = subprojects
+			.iter()
+			.map(|(importer, link_vfs)| {
+				let used_packages = installed_packages
+					.iter()
+					.filter(|(_, installed)| installed.is_used_by(importer))
+					.map(|(id, _)| id);
+
+				link_vfs.prune_unused_packages(used_packages)
+			})
+			.collect::<FuturesUnordered<_>>();
+
+		while tasks.try_next().await?.is_some() {}
+
 		let mut package_tasks = FuturesUnordered::new();
 		let mut importer_tasks = FuturesUnordered::new();
 
-		// step 2. link packages into their subprojects' dependencies.
-		// for now, do so without context. this allows the link hook to execute
-		// (context is meant to improve the final result, linking should be possible without it)
+		// step 3. link packages into their subprojects' dependencies
 		for (id, installed) in &installed_packages {
-			let link_context = PackageLinkContext {
-				package_id: id,
-				structure: &installed.structure,
-				context: "",
-			};
-
-			let dependencies =
-				resolution.graph[id]
-					.dependencies
-					.iter()
-					.map(|(alias, (dep_id, _))| {
-						(
-							alias,
-							PackageLinkContext {
-								package_id: dep_id,
-								structure: &installed_packages[dep_id].structure,
-								context: "",
-							},
-						)
-					});
-
 			for link_vfs in &installed.used_by {
-				package_tasks
-					.push(link_vfs.link_package_depenencies(link_context, dependencies.clone()));
+				let link_context = PackageLinkContext {
+					package_id: id,
+					structure: &installed.structure,
+				};
+
+				let dependencies =
+					resolution.graph[id]
+						.dependencies
+						.iter()
+						.filter_map(|(alias, (dep_id, _))| {
+							Some((
+								alias,
+								PackageLinkContext {
+									package_id: dep_id,
+									structure: &installed_packages.get(dep_id)?.structure,
+								},
+							))
+						});
+
+				package_tasks.push(async move {
+					link_vfs
+						.link_package_depenencies(link_context, dependencies)
+						.await
+						.map(|shims| (link_vfs.member.importer(), shims))
+				});
 			}
 		}
 
-		for (importer, importer_data) in &resolution.importers {
-			let member = self.member(importer.clone());
-			let link_vfs = LinkVfs::new(member);
+		for (importer, graph_importer) in &resolution.importers {
+			importer_tasks.push(
+				subprojects[importer].link_subproject(
+					graph_importer
+						.dependencies
+						.iter()
+						.filter_map(|(alias, (id, _, _))| {
+							let installed = installed_packages.get(id)?;
 
-			importer_tasks.push(async {
-				let link_vfs = link_vfs;
-
-				link_vfs
-					.link_subproject(importer_data.dependencies.iter().filter_map(
-						|(alias, (dep_id, _, _))| {
-							installed_packages
-								.get(dep_id)
-								.map(|dep| (alias, dep_id, &dep.structure))
-						},
-					))
-					.await
-			});
+							Some((
+								alias,
+								subprojects[importer].require_path_for(id, &installed.structure),
+							))
+						}),
+				),
+			);
 		}
 
+		let mut shims = HashMap::<&Importer, Vec<Shim>>::new();
 		loop {
 			select! {
 				Some(task) = package_tasks.next() => {
-					task?;
+					let (importer, linked) = task?;
+					shims.entry(importer).or_default().extend(linked);
 				}
 				Some(task) = importer_tasks.next() => {
 					task?;
@@ -424,26 +483,50 @@ impl Project {
 			}
 		}
 
-		if matches!(install_dependencies_mode, InstallDependenciesMode::Prod) || !force {
-			let mut tasks = resolution
-				.importers
-				.keys()
-				.map(|importer| {
-					let member = self.member(importer.clone());
-					let link_vfs = LinkVfs::new(member);
+		// step 4. run the post install hooks, and put their output in place
+		let mut tasks = resolution
+			.importers
+			.iter()
+			.map(|(importer, graph_importer)| {
+				let link_vfs = &subprojects[importer];
 
-					async {
-						let link_vfs = link_vfs;
+				let mut packages = installed_packages
+					.iter()
+					.filter(|(_, installed)| installed.is_used_by(importer))
+					.map(|(id, installed)| {
+						(
+							id.clone(),
+							link_vfs.link_package(id, &installed.structure, importer),
+						)
+					})
+					.collect::<HashMap<_, _>>();
 
-						link_vfs
-							.prune_unused_packages(installed_packages.keys())
-							.await
+				for (alias, (id, _, _)) in &graph_importer.dependencies {
+					if let Some(package) = packages.get_mut(id) {
+						package.aliases.insert(alias.clone());
 					}
-				})
-				.collect::<FuturesUnordered<_>>();
+				}
 
-			while tasks.try_next().await?.is_some() {}
-		}
+				let shims = shims.remove(importer).unwrap_or_default();
+				let input = PostInstallInput {
+					importer: importer.clone(),
+					dependencies_dir: link_vfs.dependencies_dir_from(importer),
+					packages,
+					shims: shims.iter().map(|shim| shim.for_hook(importer)).collect(),
+				};
+
+				async move {
+					let written = match self.run_hook::<PostInstallHook>(importer, &input).await? {
+						Some(output) => link_vfs.apply_hook_output(&shims, &output).await?,
+						None => Default::default(),
+					};
+
+					link_vfs.record_hook_files(written, &shims).await
+				}
+			})
+			.collect::<FuturesUnordered<_>>();
+
+		while tasks.try_next().await?.is_some() {}
 
 		Ok(())
 	}

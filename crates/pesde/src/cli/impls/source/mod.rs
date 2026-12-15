@@ -1,14 +1,9 @@
 use std::collections::HashMap;
-use std::io::BufRead as _;
-use std::io::PipeReader;
-use std::io::Read as _;
 use std::num::NonZero;
 use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use anyhow::Context as _;
 use async_trait::async_trait;
 use pesde::Url;
 use pesde::Workspace;
@@ -19,13 +14,10 @@ use pesde::source::SourceProvider;
 use pesde::source::WorkspacePackageSource;
 use tokio::sync::OnceCell;
 use tokio::sync::Semaphore;
-use tokio::task::spawn_blocking;
 
-use crate::cli::impls::sqlite::Sqlite;
-use crate::cli::impls::sqlite::SqliteCachingPackageSource;
+use crate::cli::impls::store::FsStore;
 use crate::cli::registry::RegistryClient;
-use crate::cli::scripts::ExecuteScriptHooks;
-use crate::cli::scripts::execute_script;
+use crate::cli::scripts::execute_script_with_output;
 
 mod git_index;
 mod gix_git;
@@ -37,16 +29,16 @@ pub struct CliSourceProvider {
 	sources: Mutex<HashMap<SourceId, Arc<OnceCell<Arc<dyn PackageSource>>>>>,
 	workspace: Workspace,
 	registries: Registries,
-	sqlite: Sqlite,
+	store: Arc<FsStore>,
 }
 
 impl CliSourceProvider {
-	pub fn new(workspace: Workspace, registries: Registries, sqlite: Sqlite) -> Self {
+	pub fn new(workspace: Workspace, registries: Registries, store: Arc<FsStore>) -> Self {
 		Self {
 			sources: Default::default(),
 			workspace,
 			registries,
-			sqlite,
+			store,
 		}
 	}
 }
@@ -71,12 +63,8 @@ impl SourceProvider for CliSourceProvider {
 					SourceId::Pesde(url) => {
 						let source = registry_pesde::RegistryPesdePackageSource::new(
 							self.registries.client(url.clone()).await?,
+							self.store.clone(),
 						);
-
-						let source = SqliteCachingPackageSource {
-							source,
-							sqlite: self.sqlite.clone(),
-						};
 
 						Arc::new(source) as Arc<dyn PackageSource>
 					}
@@ -84,13 +72,9 @@ impl SourceProvider for CliSourceProvider {
 						let source = index_wally::IndexWallyPackageSource::new(
 							url.clone(),
 							self.registries.network_access(url).await?,
+							self.store.clone(),
 						)
 						.await?;
-
-						let source = SqliteCachingPackageSource {
-							source,
-							sqlite: self.sqlite.clone(),
-						};
 
 						Arc::new(source)
 					}
@@ -98,23 +82,16 @@ impl SourceProvider for CliSourceProvider {
 						let source = index_legacy_pesde::IndexLegacyPesdePackageSource::new(
 							url.clone(),
 							self.registries.network_access(url).await?,
+							self.store.clone(),
 						)
 						.await?;
-
-						let source = SqliteCachingPackageSource {
-							source,
-							sqlite: self.sqlite.clone(),
-						};
 
 						Arc::new(source)
 					}
 					SourceId::Git(url) => {
-						let source = gix_git::GixGitPackageSource::new(url.clone()).await?;
-
-						let source = SqliteCachingPackageSource {
-							source,
-							sqlite: self.sqlite.clone(),
-						};
+						let source =
+							gix_git::GixGitPackageSource::new(url.clone(), self.store.clone())
+								.await?;
 
 						Arc::new(source)
 					}
@@ -138,7 +115,7 @@ impl SourceProvider for CliSourceProvider {
 struct NetworkAccess {
 	pub reqwest: reqwest::Client,
 	pub network_concurrency: Arc<Semaphore>,
-	pub authorization: Option<Box<str>>,
+	pub authorization: Option<Box<[u8]>>,
 }
 
 #[derive(Debug, Clone)]
@@ -176,7 +153,10 @@ impl Registries {
 			return Ok(access);
 		};
 
-		access.authorization = authorization(script, self.auth_cwd.clone().into()).await?;
+		let stdout =
+			execute_script_with_output("auth script", self.auth_cwd.clone().into(), script, vec![])
+				.await?;
+		access.authorization = Some(stdout.into());
 		Ok(access)
 	}
 
@@ -207,81 +187,5 @@ impl Registries {
 			.clone();
 
 		Ok(client)
-	}
-}
-
-async fn authorization(script: &str, cwd: PathBuf) -> anyhow::Result<Option<Box<str>>> {
-	let mut hooks = AuthScriptHooks {
-		stdout: String::new(),
-		stdout_reader: None,
-		stderr_reader: None,
-	};
-
-	let status = execute_script(cwd, script, &mut hooks, vec![])
-		.await
-		.context("failed to execute auth script")?;
-	if status != 0i32 {
-		return Err(anyhow::format_err!(
-			"auth script exited with non-zero status code: {status}"
-		));
-	}
-
-	Ok(Some(hooks.stdout).filter(|s| !s.is_empty()).map(Into::into))
-}
-
-struct AuthScriptHooks {
-	stdout: String,
-	stdout_reader: Option<PipeReader>,
-	stderr_reader: Option<PipeReader>,
-}
-
-impl ExecuteScriptHooks for AuthScriptHooks {
-	fn stdio(
-		&mut self,
-	) -> (
-		croshet::ShellPipeWriter,
-		croshet::ShellPipeWriter,
-		croshet::ShellPipeReader,
-	) {
-		let (stdout_reader, stdout_writer) = std::io::pipe().unwrap();
-		self.stdout_reader = Some(stdout_reader);
-		let (stderr_reader, stderr_writer) = std::io::pipe().unwrap();
-		self.stderr_reader = Some(stderr_reader);
-		let stdin_reader = std::io::pipe().unwrap().0;
-
-		(
-			croshet::ShellPipeWriter::OsPipe(stdout_writer),
-			croshet::ShellPipeWriter::OsPipe(stderr_writer),
-			croshet::ShellPipeReader::OsPipe(stdin_reader),
-		)
-	}
-
-	async fn run(&mut self) -> anyhow::Result<()> {
-		let mut stdout_reader = self.stdout_reader.take().unwrap();
-		let stderr_reader = self.stderr_reader.take().unwrap();
-
-		let (stdout, stderr) = tokio::join!(
-			spawn_blocking(move || {
-				let mut string = String::new();
-				stdout_reader.read_to_string(&mut string).map(|_| string)
-			}),
-			spawn_blocking(move || {
-				let stderr_reader = std::io::BufReader::new(stderr_reader);
-				for line in stderr_reader.lines() {
-					match line {
-						Ok(line) => {
-							tracing::error!("[auth script]: {line}");
-						}
-						Err(e) => {
-							tracing::error!("ERROR IN READING STDERR OF AN AUTH SCRIPT: {e}");
-						}
-					}
-				}
-			})
-		);
-		self.stdout = stdout.unwrap()?;
-		stderr.unwrap();
-
-		Ok(())
 	}
 }

@@ -19,6 +19,7 @@ pub mod reporters;
 pub mod scripts;
 pub mod signature;
 pub mod source;
+pub mod tree;
 mod url;
 pub use url::*;
 
@@ -63,6 +64,21 @@ pub enum ErrorKind {
 
 	#[error("functionality is disabled due to reduced trust mode")]
 	ReducedTrust,
+
+	#[error("{hook} hook of member `{importer}` failed")]
+	Hook {
+		importer: Importer,
+		hook: &'static str,
+		#[source]
+		source: Box<dyn std::error::Error + Send + Sync + 'static>,
+	},
+
+	#[error("invalid output from the {hook} hook of member `{importer}`: {reason}")]
+	HookOutput {
+		importer: Importer,
+		hook: &'static str,
+		reason: Box<str>,
+	},
 }
 pub use Error as PesdeError;
 

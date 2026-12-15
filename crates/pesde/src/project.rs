@@ -24,6 +24,7 @@ use crate::Resolution;
 use crate::Result;
 use crate::lockfile;
 use crate::parse_manifest;
+use crate::scripts::hooks::HookRunner;
 use crate::source::SourceProvider;
 use crate::vfs::Vfs;
 use crate::vfs::VfsPath;
@@ -343,6 +344,7 @@ impl WorkspaceMember {
 pub struct Project {
 	workspace: Workspace,
 	source_provider: Arc<dyn SourceProvider>,
+	hook_runner: Option<Arc<dyn HookRunner>>,
 }
 
 impl Debug for Project {
@@ -358,6 +360,7 @@ impl Project {
 	pub fn new(
 		vfs: Arc<dyn Vfs>,
 		make_provider: impl FnOnce(&Workspace) -> Arc<dyn SourceProvider>,
+		hook_runner: Arc<dyn HookRunner>,
 	) -> Self {
 		let workspace = Workspace {
 			vfs,
@@ -368,6 +371,7 @@ impl Project {
 		Project {
 			source_provider: make_provider(&workspace),
 			workspace,
+			hook_runner: Some(hook_runner),
 		}
 	}
 
@@ -396,6 +400,7 @@ impl Project {
 		Project {
 			source_provider: make_provider(&workspace),
 			workspace,
+			hook_runner: None,
 		}
 	}
 
@@ -420,5 +425,9 @@ impl Project {
 	#[must_use]
 	pub fn source_provider(&self) -> &dyn SourceProvider {
 		&*self.source_provider
+	}
+
+	pub(crate) fn hook_runner(&self) -> Option<&dyn HookRunner> {
+		self.hook_runner.as_deref()
 	}
 }

@@ -1,11 +1,9 @@
 use std::fmt::Debug;
 use std::sync::Arc;
 
-use crate::link::StructureKind;
-use crate::source::PackageId;
 use async_trait::async_trait;
 use futures::AsyncRead;
-use futures::AsyncWrite;
+use futures::AsyncReadExt as _;
 use futures::stream::BoxStream;
 
 pub mod glob;
@@ -36,49 +34,23 @@ pub trait Vfs: Send + Sync + Debug {
 
 	async fn remove_dir_all(self: Arc<Self>, path: &VfsPath) -> std::io::Result<()>;
 
-	/// Inserts the package directory into `destination`, removing anything else that may exist there.
-	/// The Vfs should treat `immutable` as a hint that the installation should be immutable, allowing it
-	/// to choose a more efficient mechanism such as reflinks (preferable, harder to corrupt by accidental editing),
-	/// hardlinking (less preferable, but still much more efficient than copying), or copying (least preferable).
-	/// If immutable = false, the Vfs should expect the files to be written to by the user, and so should choose
-	/// an appropriate mechanism that allows for that (e.g. reflinks or copying, but not hardlinking).
-	async fn copy_package_to(
+	async fn remove_file(self: Arc<Self>, path: &VfsPath) -> std::io::Result<()>;
+
+	async fn copy_file(
 		self: Arc<Self>,
-		immutable: bool,
-		package: &PackageId,
-		structure: StructureKind,
-		destination: &VfsPath,
-	) -> std::io::Result<()>;
+		from: &VfsPath,
+		to: &VfsPath,
+		_share: bool,
+	) -> std::io::Result<()> {
+		let mut contents = Vec::new();
+		self.clone()
+			.read_file(from)
+			.await?
+			.read_to_end(&mut contents)
+			.await?;
 
-	/// If the package exists, this should follow [Self::copy_package_to]'s behaviour.
-	/// If it doesn't, it should return a storer handle that can be used to write the package contents.
-	/// Even if the package didn't exist, it should still be linked to `destination` as if it did exist;
-	/// whether it happens actively while storing or lazily afterwards is up to the implementation.
-	///
-	/// Storage should, ideally, be atomic and utilise a locking mechanism to prevent multiple processes from
-	/// downloading & storing the same package at the same time. This isn't strictly required and is mostly
-	/// a user experience concern. In particular, contexts where multiple processes are impossible to
-	/// run at the same time (e.g. a strictly controlled environment) this can pretty safely be ignored.
-	async fn copy_and_maybe_store_package(
-		self: Arc<Self>,
-		immutable: bool,
-		package: &PackageId,
-		structure: StructureKind,
-		destination: &VfsPath,
-	) -> std::io::Result<Option<Box<dyn PackageStorer>>>;
-}
-
-#[async_trait]
-#[must_use]
-pub trait PackageStorer: Send + Sync {
-	async fn directory_at(&mut self, path: VfsPath) -> std::io::Result<()>;
-	async fn file_at<'a>(
-		&'a mut self,
-		path: VfsPath,
-		size_hint: u64,
-	) -> std::io::Result<&'a mut (dyn AsyncWrite + Unpin + Send + 'a)>;
-
-	async fn commit(self: Box<Self>) -> std::io::Result<()>;
+		self.write_file(to, &contents).await
+	}
 }
 
 pub struct DirEntry {

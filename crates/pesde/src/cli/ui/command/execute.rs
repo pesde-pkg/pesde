@@ -16,7 +16,6 @@ use pesde::install::InstallOptions;
 #[expect(deprecated)]
 use pesde::legacy::TargetKind;
 use pesde::link::PackageStructure;
-use pesde::link::StructureKind;
 use pesde::registry::manifest::ManifestPackage;
 use pesde::reporters::DownloadsReporter as _;
 use pesde::source::DependencySpecifier;
@@ -24,11 +23,12 @@ use pesde::source::InspectResult;
 use pesde::source::PackageId;
 use pesde::source::PackageIdComparison;
 use pesde::source::PackageSource;
-use pesde::vfs::Vfs as _;
+use pesde::tree::Intent;
 use pesde::vfs::VfsPath;
 use std::cmp::Ordering;
 
 use crate::cli::impls::source::CliSourceProvider;
+use crate::cli::impls::store::FsStore;
 use crate::cli::impls::vfs::FsVfs;
 use crate::cli::reporters;
 use crate::cli::reporters::CliReporter;
@@ -149,7 +149,11 @@ impl ExecuteCommand {
 						.context("failed to inspect package")?,
 				};
 
-				let structure_kind = inspect_result.structure.kind();
+				let place_filter = inspect_result.structure.place_filter();
+				let legacy_pesde = matches!(
+					inspect_result.structure,
+					PackageStructure::LegacyPesde { .. }
+				);
 				let (manifest, bin_file) = match inspect_result.structure {
 					PackageStructure::Pesde { exports, config } => {
 						let mut manifest = Manifest::new_empty(ManifestPackage {
@@ -205,37 +209,11 @@ impl ExecuteCommand {
 
 				let temp_vfs = FsVfs {
 					cas_dir: vfs.cas_dir.clone(),
-					project_dir: tempdir.clone(),
-					sqlite: vfs.sqlite.clone(),
+					project_dir: tempdir.clone().into(),
 				};
 				let temp_vfs = Arc::new(temp_vfs);
 
-				let storer = temp_vfs
-					.clone()
-					.copy_and_maybe_store_package(
-						true,
-						&package_id,
-						structure_kind,
-						&VfsPath::root(),
-					)
-					.await
-					.context("failed to copy package to temporary directory")?;
-				if let Some(mut storer) = storer {
-					get_source()
-						.await?
-						.download(
-							&package_id,
-							Arc::new(reporter.clone().report_download(package_id.to_string())),
-							&mut *storer,
-						)
-						.await
-						.map_err(anyhow::Error::from_boxed)
-						.context("failed to download package")?;
-					storer
-						.commit()
-						.await
-						.context("failed to commit package download")?;
-				}
+				let temp_store = Arc::new(FsStore::new(temp_vfs.clone()));
 
 				let temp_project = Project::for_published_package(
 					temp_vfs,
@@ -243,11 +221,27 @@ impl ExecuteCommand {
 						Arc::new(CliSourceProvider::new(
 							workspace.clone(),
 							registries,
-							vfs.sqlite.clone(),
+							temp_store,
 						))
 					},
 					Arc::new(manifest),
 				);
+
+				let progress = Arc::new(reporter.clone().report_download(package_id.to_string()));
+
+				let tree = temp_project
+					.source_provider()
+					.get(&package_id.source_id())
+					.await
+					.map_err(anyhow::Error::from_boxed)
+					.context("failed to get package source")?
+					.tree(&package_id, progress)
+					.await
+					.map_err(anyhow::Error::from_boxed)
+					.context("failed to download package")?;
+				tree.place_into(&VfsPath::root(), Intent::Immutable, &place_filter)
+					.await
+					.context("failed to copy package to temporary directory")?;
 
 				let (resolution, _) = temp_project
 					.solve(None)
@@ -255,7 +249,7 @@ impl ExecuteCommand {
 					.context("failed to resolve package")?;
 
 				#[expect(deprecated)]
-				if matches!(structure_kind, StructureKind::LegacyPesde) {
+				if legacy_pesde {
 					// cheap and nasty linking hack
 
 					for alias in resolution.importers[&Importer::root()].dependencies.keys() {

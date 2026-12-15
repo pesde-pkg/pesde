@@ -8,7 +8,9 @@ use pesde::WorkspaceMember;
 
 use crate::cli::impls::source::CliSourceProvider;
 use crate::cli::impls::source::Registries;
+use crate::cli::impls::store::FsStore;
 use crate::cli::impls::vfs::FsVfs;
+use crate::cli::scripts::CliHookRunner;
 
 mod add;
 mod auth;
@@ -76,7 +78,7 @@ pub struct CommandContext {
 	reqwest: std::sync::LazyLock<reqwest::Client>,
 	cwd: std::sync::LazyLock<std::path::PathBuf>,
 	registries: tokio::sync::OnceCell<Registries>,
-	project: tokio::sync::OnceCell<(Arc<FsVfs>, Project, WorkspaceMember)>,
+	project: tokio::sync::OnceCell<(Arc<FsVfs>, Arc<FsStore>, Project, WorkspaceMember)>,
 	cli_config: tokio::sync::OnceCell<crate::cli::config::CliConfig>,
 	network_concurrency: NonZero<usize>,
 }
@@ -115,12 +117,16 @@ mod impls {
 			Ok(&self.init_project().await?.0)
 		}
 
-		pub async fn project(&self) -> anyhow::Result<&Project> {
+		pub async fn store(&self) -> anyhow::Result<&Arc<FsStore>> {
 			Ok(&self.init_project().await?.1)
 		}
 
-		pub async fn member(&self) -> anyhow::Result<&WorkspaceMember> {
+		pub async fn project(&self) -> anyhow::Result<&Project> {
 			Ok(&self.init_project().await?.2)
+		}
+
+		pub async fn member(&self) -> anyhow::Result<&WorkspaceMember> {
+			Ok(&self.init_project().await?.3)
 		}
 
 		pub async fn execute_script<H: crate::cli::scripts::ExecuteScriptHooks>(
@@ -153,7 +159,9 @@ mod impls {
 				.cloned()
 		}
 
-		async fn init_project(&self) -> anyhow::Result<&(Arc<FsVfs>, Project, WorkspaceMember)> {
+		async fn init_project(
+			&self,
+		) -> anyhow::Result<&(Arc<FsVfs>, Arc<FsStore>, Project, WorkspaceMember)> {
 			self.project
 				.get_or_try_init(|| async {
 					let (vfs, importer) = FsVfs::in_project(self.cwd.clone())
@@ -168,18 +176,23 @@ mod impls {
 
 					let registries = self.registries().await?;
 
-					let vfs = Arc::from(vfs);
+					let vfs = Arc::new(vfs);
+					let store = Arc::new(FsStore::new(vfs.clone()));
 
-					let project = pesde::Project::new(vfs.clone(), |workspace| {
-						Arc::from(CliSourceProvider::new(
-							workspace.clone(),
-							registries,
-							vfs.sqlite.clone(),
-						))
-					});
+					let project = pesde::Project::new(
+						vfs.clone(),
+						|workspace| {
+							Arc::from(CliSourceProvider::new(
+								workspace.clone(),
+								registries,
+								store.clone(),
+							))
+						},
+						Arc::new(CliHookRunner::new(vfs.project_dir.clone())),
+					);
 
 					let member = project.member(importer);
-					Ok((vfs, project, member))
+					Ok((vfs, store, project, member))
 				})
 				.await
 		}

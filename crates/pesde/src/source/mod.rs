@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use crate::link::PackageStructure;
 use crate::reporters::DownloadProgressReporter;
-use crate::vfs::PackageStorer;
+use crate::tree::PackageTree;
 
 mod id;
 pub use id::*;
@@ -27,12 +27,11 @@ pub type SourceError = Box<dyn std::error::Error + Send + Sync + 'static>;
 pub trait PackageSource: Send + Sync {
 	async fn resolve(&self, specifier: &DependencySpecifier) -> Result<ResolveResult, SourceError>;
 
-	async fn download(
+	async fn tree(
 		&self,
 		package_id: &PackageId,
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
-		to: &mut dyn PackageStorer,
-	) -> Result<(), SourceError>;
+	) -> Result<Box<dyn PackageTree>, SourceError>;
 
 	async fn inspect(&self, package_id: &PackageId) -> Result<InspectResult, SourceError>;
 }

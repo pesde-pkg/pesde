@@ -36,7 +36,6 @@ bin = [
     "dep:astral-tokio-tar",
     "dep:async-compression",
     "dep:anyhow",
-    "dep:serde_json",
     "dep:sqlx",
     "dep:clap",
     "dep:gix",
@@ -69,6 +68,7 @@ async-stream = { workspace = true }
 
 thiserror-ext = { version = "0.3.0", default-features = false }
 
+serde_json = { workspace = true }
 serde_ignored = { version = "0.1.14", default-features = false }
 cbor-core = { version = "0.10.1", default-features = false }
 
@@ -115,7 +115,6 @@ async-compression = { workspace = true, features = [
     "gzip",
 ], optional = true }
 anyhow = { workspace = true, optional = true }
-serde_json = { workspace = true, optional = true }
 sqlx = { workspace = true, optional = true, features = ["sqlite"] }
 clap = { version = "4.6.7", default-features = false, features = [
     "std",

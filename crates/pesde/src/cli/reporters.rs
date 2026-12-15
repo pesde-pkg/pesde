@@ -117,8 +117,6 @@ impl<W: Write + Send + Sync + 'static> DownloadsReporter for CliReporter<W> {
 	type DownloadProgressReporter = CliDownloadProgressReporter<W>;
 
 	fn report_download(self: Arc<Self>, name: String) -> Self::DownloadProgressReporter {
-		self.root_progress.inc_length(1);
-
 		CliDownloadProgressReporter {
 			root_reporter: self,
 			name,
@@ -130,6 +128,8 @@ impl<W: Write + Send + Sync + 'static> DownloadsReporter for CliReporter<W> {
 
 impl<W: Write + Send + Sync + 'static> DownloadProgressReporter for CliDownloadProgressReporter<W> {
 	fn report_start(&self) {
+		self.root_reporter.root_progress.inc_length(1);
+
 		let progress = self.root_reporter.multi_progress.add(ProgressBar::new(0));
 		progress.set_style(self.root_reporter.child_style.clone());
 		progress.set_message(format!("- {}", self.name));

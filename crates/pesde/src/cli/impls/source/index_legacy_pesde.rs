@@ -33,7 +33,7 @@ use pesde::source::PackageSource;
 use pesde::source::ResolveResult;
 use pesde::source::SourceError;
 use pesde::source::WallyDependencySpecifier;
-use pesde::vfs::PackageStorer;
+use pesde::tree::PackageTree;
 use pesde::vfs::VfsPath;
 use reqwest::header::ACCEPT;
 use reqwest::header::AUTHORIZATION;
@@ -49,6 +49,8 @@ use crate::cli::impls::source::NetworkAccess;
 use crate::cli::impls::source::git_index::read_file;
 use crate::cli::impls::source::git_index::refresh_git_repo;
 use crate::cli::impls::source::git_index::root_tree;
+use crate::cli::impls::store::CasPackageStorer;
+use crate::cli::impls::store::FsStore;
 use crate::cli::reporters::response_to_async_buf_read;
 use crate::cli::rootless_url;
 use crate::cli::url_component_encode;
@@ -59,10 +61,15 @@ pub(super) struct IndexLegacyPesdePackageSource {
 	path: Box<Path>,
 	config: IndexConfig,
 	network: NetworkAccess,
+	store: Arc<FsStore>,
 }
 
 impl IndexLegacyPesdePackageSource {
-	pub async fn new(url: Url, network: NetworkAccess) -> anyhow::Result<Self> {
+	pub async fn new(
+		url: Url,
+		network: NetworkAccess,
+		store: Arc<FsStore>,
+	) -> anyhow::Result<Self> {
 		let path = cache_dir()?
 			.join("git_repos")
 			.join("pesde")
@@ -82,6 +89,7 @@ impl IndexLegacyPesdePackageSource {
 					config: toml::from_slice(&s)
 						.context("failed to parse config.toml of legacy pesde index")?,
 					network,
+					store,
 				}),
 				None => {
 					anyhow::bail!(
@@ -178,23 +186,63 @@ impl PackageSource for IndexLegacyPesdePackageSource {
 			.into());
 		}
 
-		Ok(ResolveResult::Found(
-			stream::iter(candidates.into_iter().map(Ok::<_, SourceError>)).boxed(),
-		))
+		self.store
+			.cache_resolved(ResolveResult::Found(
+				stream::iter(candidates.into_iter().map(Ok::<_, SourceError>)).boxed(),
+			))
+			.await
 	}
 
-	#[instrument(skip(self, reporter, to), level = "debug")]
-	async fn download(
+	async fn tree(
 		&self,
 		package_id: &PackageId,
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
-		to: &mut dyn PackageStorer,
-	) -> Result<(), SourceError> {
+	) -> Result<Box<dyn PackageTree>, SourceError> {
+		self.store
+			.get_or_fetch(package_id, &*reporter, async |to| {
+				self.fetch(package_id, reporter.clone(), to).await
+			})
+			.await
+	}
+
+	#[instrument(skip(self), level = "debug")]
+	async fn inspect(&self, package_id: &PackageId) -> Result<InspectResult, SourceError> {
+		self.store
+			.cached_inspect(package_id, async {
+				let PackageId::LegacyPesde(_, name, version, target) = package_id else {
+					anyhow::bail!("invalid package id for index legacy pesde source: {package_id}");
+				};
+
+				let file = self
+					.index_file(name.clone())
+					.await?
+					.with_context(|| format!("package `{name}` not found in legacy pesde index"))?;
+
+				let entry = file
+					.entries
+					.get(&VersionId(version.clone(), *target))
+					.with_context(|| {
+						format!(
+							"version `{version}` ({target}) of `{name}` not found in legacy pesde index"
+						)
+					})?;
+
+				entry.inspect_result()
+			})
+			.await
+	}
+}
+
+impl IndexLegacyPesdePackageSource {
+	#[instrument(skip(self, reporter, to), level = "debug")]
+	async fn fetch(
+		&self,
+		package_id: &PackageId,
+		reporter: Arc<dyn DownloadProgressReporter + 'static>,
+		to: &mut CasPackageStorer,
+	) -> anyhow::Result<()> {
 		let PackageId::LegacyPesde(_, name, version, target) = package_id else {
-			return Err(anyhow::format_err!(
-				"invalid package id for index legacy pesde source: {package_id}"
-			)
-			.into());
+			anyhow::bail!("invalid package id for index legacy pesde source: {package_id}");
 		};
 
 		let url = self.config.download_url(name, version, *target);
@@ -244,7 +292,7 @@ impl PackageSource for IndexLegacyPesdePackageSource {
 			})?;
 
 			if entry_type.is_dir() {
-				to.directory_at(vfs_path).await?;
+				to.directory_at(vfs_path);
 				continue;
 			}
 
@@ -267,32 +315,6 @@ impl PackageSource for IndexLegacyPesdePackageSource {
 		}
 
 		Ok(())
-	}
-
-	#[instrument(skip(self), level = "debug")]
-	async fn inspect(&self, package_id: &PackageId) -> Result<InspectResult, SourceError> {
-		let PackageId::LegacyPesde(_, name, version, target) = package_id else {
-			return Err(anyhow::format_err!(
-				"invalid package id for index legacy pesde source: {package_id}"
-			)
-			.into());
-		};
-
-		let file = self
-			.index_file(name.clone())
-			.await?
-			.with_context(|| format!("package `{name}` not found in legacy pesde index"))?;
-
-		let entry = file
-			.entries
-			.get(&VersionId(version.clone(), *target))
-			.with_context(|| {
-				format!(
-					"version `{version}` ({target}) of `{name}` not found in legacy pesde index"
-				)
-			})?;
-
-		Ok(entry.inspect_result()?)
 	}
 }
 

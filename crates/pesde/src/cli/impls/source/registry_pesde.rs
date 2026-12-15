@@ -30,15 +30,18 @@ use pesde::source::PesdeDependencySpecifier;
 use pesde::source::ResolveResult;
 use pesde::source::SourceError;
 use pesde::source::WallyDependencySpecifier;
-use pesde::vfs::PackageStorer;
+use pesde::tree::PackageTree;
 use tokio::sync::OnceCell;
 use tokio::sync::SetOnce;
 use tracing::instrument;
 
+use crate::cli::impls::store::CasPackageStorer;
+use crate::cli::impls::store::FsStore;
 use crate::cli::registry::RegistryClient;
 
 pub struct RegistryPesdePackageSource {
 	client: Arc<RegistryClient>,
+	store: Arc<FsStore>,
 	cache: std::sync::Mutex<Cache>,
 }
 
@@ -50,9 +53,10 @@ struct Cache {
 }
 
 impl RegistryPesdePackageSource {
-	pub fn new(client: Arc<RegistryClient>) -> Self {
+	pub fn new(client: Arc<RegistryClient>, store: Arc<FsStore>) -> Self {
 		Self {
 			client,
+			store,
 			cache: Default::default(),
 		}
 	}
@@ -62,7 +66,7 @@ impl RegistryPesdePackageSource {
 		name: &PackageName,
 		version: &PesdeStyleVersion,
 		get: impl FnOnce(&PackageVersionValue) -> T,
-	) -> Result<T, SourceError> {
+	) -> anyhow::Result<T> {
 		let cached = {
 			let mut cache = self.cache.lock().unwrap();
 			if let Some(cached) = cache.package_versions.get(name) {
@@ -175,7 +179,10 @@ impl PackageSource for RegistryPesdePackageSource {
 					}
 				});
 
-				return Ok(ResolveResult::Found(stream.boxed()));
+				return self
+					.store
+					.cache_resolved(ResolveResult::Found(stream.boxed()))
+					.await;
 			}
 			Either::Right(c) => c,
 		};
@@ -225,21 +232,88 @@ impl PackageSource for RegistryPesdePackageSource {
 			cached.set(cache).unwrap();
 		});
 
-		Ok(ResolveResult::Found(stream.boxed()))
+		self.store
+			.cache_resolved(ResolveResult::Found(stream.boxed()))
+			.await
 	}
 
-	#[instrument(skip(self, reporter, to), level = "debug")]
-	async fn download(
+	async fn tree(
 		&self,
 		package_id: &PackageId,
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
-		to: &mut dyn PackageStorer,
-	) -> Result<(), SourceError> {
+	) -> Result<Box<dyn PackageTree>, SourceError> {
+		self.store
+			.get_or_fetch(package_id, &*reporter, async |to| {
+				self.fetch(package_id, reporter.clone(), to).await
+			})
+			.await
+	}
+
+	#[instrument(skip(self), level = "debug")]
+	async fn inspect(&self, package_id: &PackageId) -> Result<InspectResult, SourceError> {
+		self.store
+			.cached_inspect(package_id, async {
+				let PackageId::Pesde(outer_registry, name, version) = package_id else {
+					anyhow::bail!("invalid package id for registry pesde source: {package_id}");
+				};
+
+				let manifest_hash = self
+					.get_from_package_version(name, version, |value| value.manifest_hash)
+					.await?;
+				let manifest_contents = self.client.blob(&manifest_hash).await?;
+				let manifest: ResolvedManifest = toml::from_slice(&manifest_contents)?;
+
+				Ok(InspectResult {
+					structure: PackageStructure::Pesde {
+						exports: manifest.exports,
+						config: manifest.config_luau,
+					},
+					dependencies: manifest
+						.dependencies
+						.into_inner()
+						.into_iter()
+						.map(|(name, (spec, ty))| {
+							let spec = match spec {
+								ResolvedDependencySpecifier::Pesde {
+									name,
+									req,
+									registry,
+								} => DependencySpecifier::Pesde(PesdeDependencySpecifier {
+									name,
+									req: req.into_inner(),
+									registry: registry.map_or_else(
+										|| outer_registry.clone(),
+										pesde::bounded::BoundedUrl::into_inner,
+									),
+								}),
+								ResolvedDependencySpecifier::Wally { name, req, index } => {
+									DependencySpecifier::Wally(WallyDependencySpecifier {
+										name,
+										req: req.into_inner(),
+										index: index.into_inner(),
+									})
+								}
+							};
+
+							(name, (spec, ty))
+						})
+						.collect(),
+				})
+			})
+			.await
+	}
+}
+
+impl RegistryPesdePackageSource {
+	#[instrument(skip(self, reporter, to), level = "debug")]
+	async fn fetch(
+		&self,
+		package_id: &PackageId,
+		reporter: Arc<dyn DownloadProgressReporter + 'static>,
+		to: &mut CasPackageStorer,
+	) -> anyhow::Result<()> {
 		let PackageId::Pesde(_, name, version) = package_id else {
-			return Err(anyhow::format_err!(
-				"invalid package id for registry pesde source: {package_id}"
-			)
-			.into());
+			anyhow::bail!("invalid package id for registry pesde source: {package_id}");
 		};
 
 		let archive_hash = self
@@ -256,10 +330,9 @@ impl PackageSource for RegistryPesdePackageSource {
 		.await?;
 
 		if archive.file().zip64() {
-			return Err(anyhow::format_err!(
+			anyhow::bail!(
 				"zip archive for package `{package_id}` is zip64, which is not supported"
-			)
-			.into());
+			);
 		}
 
 		let mut buf = vec![0; 8 * 1024];
@@ -274,7 +347,7 @@ impl PackageSource for RegistryPesdePackageSource {
 				.with_context(|| format!("zip archive entry `{entry_name}`"))?;
 
 			if entry.dir()? {
-				to.directory_at(path.into()).await?;
+				to.directory_at(path.into());
 				continue;
 			}
 
@@ -289,66 +362,10 @@ impl PackageSource for RegistryPesdePackageSource {
 			}
 
 			if entry_reader.compute_hash() != entry_reader.entry().crc32() {
-				return Err(anyhow::format_err!(
-					"hash mismatch for file `{path}` in package `{package_id}`"
-				)
-				.into());
+				anyhow::bail!("hash mismatch for file `{path}` in package `{package_id}`");
 			}
 		}
 
 		Ok(())
-	}
-
-	#[instrument(skip(self), level = "debug")]
-	async fn inspect(&self, package_id: &PackageId) -> Result<InspectResult, SourceError> {
-		let PackageId::Pesde(outer_registry, name, version) = package_id else {
-			return Err(anyhow::format_err!(
-				"invalid package id for registry pesde source: {package_id}"
-			)
-			.into());
-		};
-
-		let manifest_hash = self
-			.get_from_package_version(name, version, |value| value.manifest_hash)
-			.await?;
-		let manifest_contents = self.client.blob(&manifest_hash).await?;
-		let manifest: ResolvedManifest = toml::from_slice(&manifest_contents)?;
-
-		Ok(InspectResult {
-			structure: PackageStructure::Pesde {
-				exports: manifest.exports,
-				config: manifest.config_luau,
-			},
-			dependencies: manifest
-				.dependencies
-				.into_inner()
-				.into_iter()
-				.map(|(name, (spec, ty))| {
-					let spec = match spec {
-						ResolvedDependencySpecifier::Pesde {
-							name,
-							req,
-							registry,
-						} => DependencySpecifier::Pesde(PesdeDependencySpecifier {
-							name,
-							req: req.into_inner(),
-							registry: registry.map_or_else(
-								|| outer_registry.clone(),
-								pesde::bounded::BoundedUrl::into_inner,
-							),
-						}),
-						ResolvedDependencySpecifier::Wally { name, req, index } => {
-							DependencySpecifier::Wally(WallyDependencySpecifier {
-								name,
-								req: req.into_inner(),
-								index: index.into_inner(),
-							})
-						}
-					};
-
-					(name, (spec, ty))
-				})
-				.collect(),
-		})
 	}
 }

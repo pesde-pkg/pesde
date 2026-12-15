@@ -28,7 +28,7 @@ use pesde::source::ResolveResult;
 use pesde::source::SourceError;
 use pesde::source::SourceId;
 use pesde::source::WallyDependencySpecifier;
-use pesde::vfs::PackageStorer;
+use pesde::tree::PackageTree;
 use pesde::vfs::VfsPath;
 use reqwest::header::AUTHORIZATION;
 use serde::Deserialize;
@@ -42,6 +42,8 @@ use crate::cli::impls::source::NetworkAccess;
 use crate::cli::impls::source::git_index::read_file;
 use crate::cli::impls::source::git_index::refresh_git_repo;
 use crate::cli::impls::source::git_index::root_tree;
+use crate::cli::impls::store::CasPackageStorer;
+use crate::cli::impls::store::FsStore;
 use crate::cli::reporters::response_to_async_buf_read;
 use crate::cli::rootless_url;
 use crate::cli::url_component_encode;
@@ -50,6 +52,7 @@ pub(super) struct IndexWallyPackageSource {
 	path: Box<Path>,
 	config: WallyIndexConfig,
 	network: NetworkAccess,
+	store: Arc<FsStore>,
 }
 
 static WALLY_VERSION_HEADER: LazyLock<Box<str>> = LazyLock::new(|| {
@@ -60,7 +63,11 @@ static WALLY_VERSION_HEADER: LazyLock<Box<str>> = LazyLock::new(|| {
 });
 
 impl IndexWallyPackageSource {
-	pub async fn new(url: Url, network: NetworkAccess) -> anyhow::Result<Self> {
+	pub async fn new(
+		url: Url,
+		network: NetworkAccess,
+		store: Arc<FsStore>,
+	) -> anyhow::Result<Self> {
 		let path = cache_dir()?
 			.join("git_repos")
 			.join("wally")
@@ -79,6 +86,7 @@ impl IndexWallyPackageSource {
 					path,
 					config: serde_json::from_slice(&s)?,
 					network,
+					store,
 				}),
 				None => {
 					anyhow::bail!("config.json not found in wally index git repository `{url}`")
@@ -93,7 +101,7 @@ impl IndexWallyPackageSource {
 		&self,
 		name: WallyPackageName,
 	) -> anyhow::Result<
-		Option<impl Iterator<Item = Result<(Version, InspectResult), SourceError>> + use<>>,
+		Option<impl Iterator<Item = anyhow::Result<(Version, InspectResult)>> + use<>>,
 	> {
 		let file = spawn_blocking({
 			let path = self.path.clone();
@@ -124,10 +132,7 @@ impl IndexWallyPackageSource {
 					"failed to read line from wally index file for package `{name}`: {e}"
 				)),
 			})
-			.map(move |m| match m {
-				Ok(manifest) => Ok(manifest.into_inspect_parts()?),
-				Err(e) => Err(e.into()),
-			});
+			.map(move |m| m.and_then(WallyManifest::into_inspect_parts));
 
 		Ok(Some(file))
 	}
@@ -166,24 +171,60 @@ impl PackageSource for IndexWallyPackageSource {
 					Some(inspect),
 				))
 			}),
-			Err(e) => Some(Err(e)),
+			Err(e) => Some(Err(e.into())),
 		});
 
-		Ok(ResolveResult::Found(stream::iter(iter).boxed()))
+		self.store
+			.cache_resolved(ResolveResult::Found(stream::iter(iter).boxed()))
+			.await
 	}
 
-	#[instrument(skip(self, reporter, to), level = "debug")]
-	async fn download(
+	async fn tree(
 		&self,
 		package_id: &PackageId,
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
-		to: &mut dyn PackageStorer,
-	) -> Result<(), SourceError> {
+	) -> Result<Box<dyn PackageTree>, SourceError> {
+		self.store
+			.get_or_fetch(package_id, &*reporter, async |to| {
+				self.fetch(package_id, reporter.clone(), to).await
+			})
+			.await
+	}
+
+	#[instrument(skip(self), level = "debug")]
+	async fn inspect(&self, package_id: &PackageId) -> Result<InspectResult, SourceError> {
+		self.store
+			.cached_inspect(package_id, async {
+				let PackageId::Wally(_, name, version) = package_id else {
+					anyhow::bail!("invalid package id for index wally source: {package_id}");
+				};
+
+				let inspect = self
+					.read_file(name.clone())
+					.await?
+					.context("failed to read wally index file")?
+					.find_map(|m| match m {
+						Ok((v, inspect)) => (v == *version).then(|| Ok(inspect)),
+						Err(e) => Some(Err(e)),
+					})
+					.context("package version not found in wally index file")??;
+
+				Ok(inspect)
+			})
+			.await
+	}
+}
+
+impl IndexWallyPackageSource {
+	#[instrument(skip(self, reporter, to), level = "debug")]
+	async fn fetch(
+		&self,
+		package_id: &PackageId,
+		reporter: Arc<dyn DownloadProgressReporter + 'static>,
+		to: &mut CasPackageStorer,
+	) -> anyhow::Result<()> {
 		let PackageId::Wally(_, name, version) = package_id else {
-			return Err(anyhow::format_err!(
-				"invalid package id for index wally source: {package_id}"
-			)
-			.into());
+			anyhow::bail!("invalid package id for index wally source: {package_id}");
 		};
 
 		let _permit = self.network.network_concurrency.acquire().await;
@@ -232,7 +273,7 @@ impl PackageSource for IndexWallyPackageSource {
 				.with_context(|| format!("wally zip archive entry `{entry_name}`"))?;
 
 			if entry.dir()? {
-				to.directory_at(path).await?;
+				to.directory_at(path);
 				continue;
 			}
 
@@ -247,36 +288,11 @@ impl PackageSource for IndexWallyPackageSource {
 			}
 
 			if entry_reader.compute_hash() != entry_reader.entry().crc32() {
-				return Err(anyhow::format_err!(
-					"hash mismatch for file `{path}` in wally package `{package_id}`"
-				)
-				.into());
+				anyhow::bail!("hash mismatch for file `{path}` in wally package `{package_id}`");
 			}
 		}
 
 		Ok(())
-	}
-
-	#[instrument(skip(self), level = "debug")]
-	async fn inspect(&self, package_id: &PackageId) -> Result<InspectResult, SourceError> {
-		let PackageId::Wally(_, name, version) = package_id else {
-			return Err(anyhow::format_err!(
-				"invalid package id for index wally source: {package_id}"
-			)
-			.into());
-		};
-
-		let inspect = self
-			.read_file(name.clone())
-			.await?
-			.context("failed to read wally index file")?
-			.find_map(|m| match m {
-				Ok((v, inspect)) => (v == *version).then(|| Ok(inspect)),
-				Err(e) => Some(Err(e)),
-			})
-			.context("package version not found in wally index file")??;
-
-		Ok(inspect)
 	}
 }
 

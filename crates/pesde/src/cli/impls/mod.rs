@@ -1,4 +1,4 @@
 mod local_package;
 pub mod source;
-mod sqlite;
+pub mod store;
 pub mod vfs;

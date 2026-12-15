@@ -9,21 +9,21 @@ pub struct PruneCommand;
 
 impl PruneCommand {
 	pub async fn run(self, ctx: CommandContext) -> anyhow::Result<()> {
-		let vfs = ctx.vfs().await?;
+		let store = ctx.store().await?;
 
 		let (removed_hash_count, removed_package_count) =
 			run_with_reporter(async |_, root_progress, _| {
 				let root_progress = root_progress;
 				root_progress.reset();
 				root_progress.set_message("remove unused files");
-				let removed_hashes = vfs.remove_unused_hashes().await?;
+				let removed_hashes = store.remove_unused_hashes().await?;
 
 				root_progress.reset();
 				root_progress.set_message("delete unused packages");
 
 				let mut removed = 0u64;
 
-				let stream = vfs.sqlite.list_cached_packages().await?;
+				let stream = store.list_cached_packages().await?;
 				let mut stream = std::pin::pin!(stream);
 				while let Some((package, manifest)) = stream.next().await? {
 					let Some(manifest) = manifest else {

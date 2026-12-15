@@ -14,7 +14,8 @@ use crate::source::PackageId;
 use crate::source::PackageSource;
 use crate::source::ResolveResult;
 use crate::source::SourceError;
-use crate::vfs::PackageStorer;
+use crate::tree::DirectoryTree;
+use crate::tree::PackageTree;
 
 pub struct WorkspacePackageSource {
 	workspace: Workspace,
@@ -58,13 +59,21 @@ impl PackageSource for WorkspacePackageSource {
 		))
 	}
 
-	async fn download(
+	async fn tree(
 		&self,
-		_package_id: &PackageId,
-		_reporter: Arc<dyn DownloadProgressReporter + 'static>,
-		_to: &mut dyn PackageStorer,
-	) -> Result<(), SourceError> {
-		Err("download not supported for workspace source, the Vfs should link instead".into())
+		package_id: &PackageId,
+		reporter: Arc<dyn DownloadProgressReporter + 'static>,
+	) -> Result<Box<dyn PackageTree>, SourceError> {
+		let PackageId::Workspace(importer) = package_id else {
+			return Err(format!("invalid package id for workspace source: {package_id}").into());
+		};
+
+		reporter.report_done();
+
+		Ok(Box::new(DirectoryTree::new(
+			self.workspace.vfs(),
+			(**importer).clone(),
+		)))
 	}
 
 	async fn inspect(&self, package_id: &PackageId) -> Result<InspectResult, SourceError> {

@@ -1,51 +1,56 @@
 #![expect(deprecated)]
+use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use crate::registry::manifest::Alias;
 use crate::registry::manifest::ManifestExports;
 use crate::registry::manifest::config_luau::LuauConfig;
 use crate::registry::manifest::wally_compat::WallyLocalName;
+use futures::AsyncReadExt as _;
 use futures::StreamExt as _;
+use futures::TryFutureExt as _;
+use futures::TryStreamExt as _;
+use futures::future::Either;
+use futures::stream::FuturesUnordered;
 use serde::Deserialize;
 use serde::Serialize;
+use tokio::task::JoinSet;
 
 use crate::__private::str_as_fs_safe;
 use crate::Error;
+use crate::Importer;
 use crate::Result;
 use crate::WorkspaceMember;
 use crate::legacy::TargetKind;
+use crate::scripts::hooks::Hook as _;
+use crate::scripts::hooks::PostInstallHook;
+use crate::scripts::hooks::PostInstallOutput;
+use crate::scripts::hooks::PostInstallPackage;
+use crate::scripts::hooks::PostInstallShim;
 use crate::source::PackageId;
-use crate::vfs::PackageStorer;
+use crate::tree::Intent;
+use crate::tree::PackageTree;
+use crate::tree::PlaceFilter;
 use crate::vfs::VfsPath;
 
 // A light wrapper over Vfs methods that is context-specific to linking.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct LinkVfs {
 	pub(crate) member: WorkspaceMember,
 	dependencies_dir: VfsPath,
+	manual: Arc<HashSet<PackageId>>,
 }
 
 impl LinkVfs {
-	pub(crate) fn new(member: WorkspaceMember) -> Self {
+	pub(crate) fn new(member: WorkspaceMember, manual: Arc<HashSet<PackageId>>) -> Self {
 		Self {
 			dependencies_dir: member
 				.importer()
 				.join(&"pesde/dependencies".parse().unwrap()),
 			member,
-		}
-	}
-
-	pub(crate) async fn clean_dependencies_dir(&self) -> Result<()> {
-		match self
-			.member
-			.workspace()
-			.vfs()
-			.remove_dir_all(&self.dependencies_dir)
-			.await
-		{
-			Ok(()) => Ok(()),
-			Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-			Err(e) => Err(Error::vfs(e, self.dependencies_dir.clone())),
+			manual,
 		}
 	}
 
@@ -53,20 +58,152 @@ impl LinkVfs {
 		self.dependencies_dir.join(&".pesde".parse().unwrap())
 	}
 
-	fn package_dir_name(package: &PackageId) -> VfsPath {
-		str_as_fs_safe(&package.to_string()).parse().unwrap()
+	fn package_dir_name(&self, package: &PackageId) -> VfsPath {
+		let name = str_as_fs_safe(&package.to_string());
+
+		if self.manual.contains(package) {
+			format!("{name}_manual").parse().unwrap()
+		} else {
+			name.parse().unwrap()
+		}
 	}
 
 	fn package_dir(&self, package: &PackageId) -> VfsPath {
-		self.packages_dir().join(&Self::package_dir_name(package))
+		self.packages_dir().join(&self.package_dir_name(package))
 	}
 
-	pub(crate) async fn package_dir_exists(&self, package: &PackageId) -> Result<bool> {
+	pub(crate) async fn needs_install(&self, package: &PackageId) -> Result<bool> {
+		if self.manual.contains(package) {
+			return Ok(false);
+		}
+
+		if let PackageId::Workspace(_) = package {
+			return Ok(true);
+		}
+
 		let path = self.package_dir(package);
+
 		self.member
 			.workspace()
 			.vfs()
 			.exists(&path)
+			.await
+			.map(|exists| !exists)
+			.map_err(|e| Error::vfs(e, path))
+	}
+
+	pub(crate) async fn reset(&self) -> Result<()> {
+		let vfs = self.member.workspace().vfs();
+
+		let mut tasks = self
+			.read_install_state()
+			.await?
+			.files
+			.into_iter()
+			.map(|file| {
+				let vfs = vfs.clone();
+
+				async move {
+					match vfs.remove_file(&file).await {
+						Ok(()) => Ok(()),
+						Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+						Err(e) => Err(Error::vfs(e, file)),
+					}
+				}
+			})
+			.collect::<FuturesUnordered<_>>();
+
+		while tasks.try_next().await?.is_some() {}
+
+		let state_path = self.state_path();
+		match vfs.clone().remove_file(&state_path).await {
+			Ok(()) => {}
+			Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+			Err(e) => return Err(Error::vfs(e, state_path)),
+		}
+
+		match vfs.remove_dir_all(&self.dependencies_dir).await {
+			Ok(()) => Ok(()),
+			Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+			Err(e) => Err(Error::vfs(e, self.dependencies_dir.clone())),
+		}
+	}
+
+	fn state_path(&self) -> VfsPath {
+		self.member
+			.importer()
+			.join(&"pesde/.install_state.toml".parse().unwrap())
+	}
+
+	async fn read_install_state(&self) -> Result<InstallState> {
+		let path = self.state_path();
+
+		match self.member.workspace().vfs().read_file(&path).await {
+			Ok(mut file) => {
+				let mut contents = String::new();
+				file.read_to_string(&mut contents)
+					.await
+					.map_err(|e| Error::vfs(e, path.clone()))?;
+
+				match toml::from_str(&contents) {
+					Ok(state) => return Ok(state),
+					Err(e) => {
+						tracing::warn!("ignoring unreadable install state at `{path}`: {e}");
+					}
+				}
+			}
+			Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+			Err(e) => return Err(Error::vfs(e, path)),
+		}
+
+		Ok(InstallState::default())
+	}
+
+	pub(crate) async fn record_hook_files(
+		&self,
+		files: BTreeSet<VfsPath>,
+		shims: &[Shim],
+	) -> Result<()> {
+		let vfs = self.member.workspace().vfs();
+		let path = self.state_path();
+
+		let protected = shims.iter().map(|shim| &shim.path).collect::<HashSet<_>>();
+
+		let mut tasks = self
+			.read_install_state()
+			.await?
+			.files
+			.difference(&files)
+			.filter(|file| !protected.contains(file))
+			.map(|file| {
+				let vfs = vfs.clone();
+				let file = file.clone();
+
+				async move {
+					match vfs.remove_file(&file).await {
+						Ok(()) => Ok(()),
+						Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+						Err(e) => Err(Error::vfs(e, file)),
+					}
+				}
+			})
+			.collect::<JoinSet<_>>();
+
+		while let Some(result) = tasks.join_next().await {
+			result.unwrap()?;
+		}
+
+		if files.is_empty() {
+			return match vfs.remove_file(&path).await {
+				Ok(()) => Ok(()),
+				Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+				Err(e) => Err(Error::vfs(e, path)),
+			};
+		}
+
+		let contents = toml::to_string(&InstallState { files }).unwrap();
+
+		vfs.write_file(&path, contents.as_bytes())
 			.await
 			.map_err(|e| Error::vfs(e, path))
 	}
@@ -81,28 +218,49 @@ impl LinkVfs {
 		path
 	}
 
+	fn files_dir(&self, package: &PackageId, structure: &PackageStructure) -> VfsPath {
+		match package {
+			PackageId::Workspace(member) if self.manual.contains(package) => (**member).clone(),
+			_ => self.install_directory(package, structure),
+		}
+	}
+
+	pub(crate) fn link_package(
+		&self,
+		package: &PackageId,
+		structure: &PackageStructure,
+		from: &Importer,
+	) -> PostInstallPackage {
+		PostInstallPackage {
+			aliases: Default::default(),
+			install_dir: from.diff(&self.install_directory(package, structure)),
+			files_dir: from.diff(&self.files_dir(package, structure)),
+			require_path: from.diff(&self.require_path_for(package, structure)),
+		}
+	}
+
+	pub(crate) fn dependencies_dir_from(&self, from: &Importer) -> Box<str> {
+		from.diff(&self.dependencies_dir)
+	}
+
 	pub(crate) async fn install_package(
 		&self,
 		package: &PackageId,
 		structure: &PackageStructure,
-		will_download: bool,
-	) -> Result<Option<Box<dyn PackageStorer>>> {
+		tree: &dyn PackageTree,
+	) -> Result<()> {
 		let install_dir = self.install_directory(package, structure);
-		let vfs = self.member.workspace().vfs();
 
-		let result = if will_download {
-			vfs.copy_and_maybe_store_package(true, package, structure.kind(), &install_dir)
-				.await
-		} else {
-			vfs.copy_package_to(true, package, structure.kind(), &install_dir)
-				.await
-				.map(|_| None)
-		};
-
-		result.map_err(|e| Error::vfs(e, install_dir))
+		tree.place_into(&install_dir, Intent::Immutable, &structure.place_filter())
+			.await
+			.map_err(|e| Error::vfs(e, install_dir))
 	}
 
-	fn require_path_for(&self, package: &PackageId, structure: &PackageStructure) -> VfsPath {
+	pub(crate) fn require_path_for(
+		&self,
+		package: &PackageId,
+		structure: &PackageStructure,
+	) -> VfsPath {
 		let dir = self.install_directory(package, structure);
 		match structure {
 			PackageStructure::Pesde { exports, .. }
@@ -160,10 +318,10 @@ impl LinkVfs {
 		&self,
 		for_package: PackageLinkContext<'_>,
 		dependencies: impl Iterator<Item = (&Alias, PackageLinkContext<'_>)>,
-	) -> Result<()> {
+	) -> Result<Vec<Shim>> {
 		let for_package_dir = self.install_directory(for_package.package_id, for_package.structure);
 
-		match &for_package.structure {
+		let shims = match &for_package.structure {
 			PackageStructure::Pesde { exports: _, config } => {
 				self.write_config_luau(
 					format_args!("package {}", for_package.package_id),
@@ -177,106 +335,196 @@ impl LinkVfs {
 					}),
 				)
 				.await?;
+
+				vec![]
 			}
 			PackageStructure::Wally { .. } => {
 				let dependencies_dir = for_package_dir.pop().unwrap().0;
-				for (alias, dependency) in dependencies {
-					let context = if for_package.context.is_empty() {
-						format_args!("")
-					} else {
-						format_args!("{}\n", for_package.context)
-					};
-					let contents = format!(
-						"local module = require(\"{}\")\n{context}return module",
-						dependencies_dir
-							.diff(
-								&self.require_path_for(dependency.package_id, dependency.structure)
-							)
-							.escape_default(),
-					);
 
-					let path = dependencies_dir.join(&format!("{alias}.luau").parse().unwrap());
+				let mut shims = vec![];
+				shims.reserve_exact(dependencies.size_hint().0);
 
-					self.member
-						.workspace()
-						.vfs()
-						.write_file(&path, contents.as_bytes())
-						.await
-						.map_err(|e| Error::vfs(e, path))?;
+				let mut tasks = dependencies
+					.map(|(alias, dependency)| {
+						let shim = Shim {
+							package: for_package.package_id.clone(),
+							alias: alias.clone(),
+							dependency: dependency.package_id.clone(),
+							path: dependencies_dir.join(&format!("{alias}.luau").parse().unwrap()),
+							require_path: self
+								.require_path_for(dependency.package_id, dependency.structure),
+						};
+
+						async move { self.write_shim(&shim, "").await.map(|_| shim) }
+					})
+					.collect::<FuturesUnordered<_>>();
+
+				while let Some(shim) = tasks.try_next().await? {
+					shims.push(shim);
 				}
+
+				shims
 			}
 			PackageStructure::LegacyPesde { .. } => {
-				for (alias, dependency) in dependencies {
-					let dependency_target = match &dependency.structure {
-						PackageStructure::Pesde { .. } => {
-							tracing::error!(
-								"impossible: legacy pesde package depends on a pesde package"
-							);
-							continue;
-						}
-						PackageStructure::Wally { name: _, server } => {
-							if *server {
-								TargetKind::RobloxServer
-							} else {
-								TargetKind::Roblox
+				let mut shims = vec![];
+				shims.reserve_exact(dependencies.size_hint().0);
+
+				let mut tasks = dependencies
+					.filter_map(|(alias, dependency)| {
+						let dependency_target = match &dependency.structure {
+							PackageStructure::Pesde { .. } => {
+								tracing::error!(
+									"impossible: legacy pesde package depends on a pesde package"
+								);
+								return None;
 							}
-						}
-						PackageStructure::LegacyPesde { exports: _, target } => *target,
-					};
-					let dependencies_dir =
-						for_package_dir.join(&dependency_target.packages_dir().parse().unwrap());
+							PackageStructure::Wally { name: _, server } => {
+								if *server {
+									TargetKind::RobloxServer
+								} else {
+									TargetKind::Roblox
+								}
+							}
+							PackageStructure::LegacyPesde { exports: _, target } => *target,
+						};
 
-					let context = if for_package.context.is_empty() {
-						format_args!("")
-					} else {
-						format_args!("{}\n", for_package.context)
-					};
-					let contents = format!(
-						"local module = require(\"{}\")\n{context}return module",
-						dependencies_dir
-							.diff(
-								&self.require_path_for(dependency.package_id, dependency.structure)
-							)
-							.escape_default(),
-					);
+						let dependencies_dir = for_package_dir
+							.join(&dependency_target.packages_dir().parse().unwrap());
 
-					let path = dependencies_dir.join(&format!("{alias}.luau").parse().unwrap());
+						let shim = Shim {
+							package: for_package.package_id.clone(),
+							alias: alias.clone(),
+							dependency: dependency.package_id.clone(),
+							path: dependencies_dir.join(&format!("{alias}.luau").parse().unwrap()),
+							require_path: self
+								.require_path_for(dependency.package_id, dependency.structure),
+						};
 
-					self.member
-						.workspace()
-						.vfs()
-						.write_file(&path, contents.as_bytes())
-						.await
-						.map_err(|e| Error::vfs(e, path))?;
+						Some(async move { self.write_shim(&shim, "").await.map(|_| shim) })
+					})
+					.collect::<FuturesUnordered<_>>();
+
+				while let Some(shim) = tasks.try_next().await? {
+					shims.push(shim);
 				}
-			}
-		}
 
-		Ok(())
+				shims
+			}
+		};
+
+		Ok(shims)
+	}
+
+	async fn write_shim(&self, shim: &Shim, context: &str) -> Result<()> {
+		self.member
+			.workspace()
+			.vfs()
+			.write_file(&shim.path, shim.contents(context).as_bytes())
+			.await
+			.map_err(|e| Error::vfs(e, shim.path.clone()))
 	}
 
 	pub(crate) async fn link_subproject(
 		&self,
-		dependencies: impl Iterator<Item = (&Alias, &PackageId, &PackageStructure)>,
+		dependencies: impl Iterator<Item = (&Alias, VfsPath)>,
 	) -> Result<()> {
 		self.write_config_luau(
 			format_args!("member `{}`", self.member.importer()),
 			self.member.deser_manifest().await?.config.clone(),
 			self.member.importer(),
-			dependencies.map(|(alias, package_id, structure)| {
-				(alias, self.require_path_for(package_id, structure))
-			}),
+			dependencies,
 		)
 		.await?;
 
 		Ok(())
 	}
 
+	pub(crate) async fn apply_hook_output(
+		&self,
+		shims: &[Shim],
+		output: &PostInstallOutput,
+	) -> Result<BTreeSet<VfsPath>> {
+		let importer = self.member.importer();
+
+		let fail =
+			|reason: String| Error::hook_output(importer.clone(), PostInstallHook::NAME, reason);
+
+		let resolve = |path: &str| -> Result<VfsPath> {
+			let relative = path.strip_prefix("./").unwrap_or(path);
+			if relative.is_empty() {
+				return Err(fail("a path can't be empty".to_string()));
+			}
+
+			relative
+				.parse()
+				.map(|relative| importer.join(&relative))
+				.map_err(|e| fail(format!("`{path}` is not a path inside of the member: {e}")))
+		};
+
+		let shims_by_path = shims
+			.iter()
+			.map(|shim| (&shim.path, shim))
+			.collect::<HashMap<_, _>>();
+
+		let mut contexts = HashMap::new();
+		for (path, context) in &output.shims {
+			let shim = *shims_by_path.get(&resolve(path)?).ok_or_else(|| {
+				fail(format!("`{path}` is not a shim which can be given context"))
+			})?;
+
+			if contexts.insert(&shim.path, (shim, &**context)).is_some() {
+				return Err(fail(format!("`{path}` is given context more than once")));
+			}
+		}
+
+		let state_path = self.state_path();
+		let mut files = HashMap::new();
+		for (path, contents) in &output.files {
+			let resolved = resolve(path)?;
+
+			if shims_by_path.contains_key(&resolved) {
+				return Err(fail(format!(
+					"`{path}` is a shim, use `shims` to give it context"
+				)));
+			}
+
+			if resolved == state_path {
+				return Err(fail(format!("`{path}` is used by pesde")));
+			}
+
+			if files.insert(resolved, &**contents).is_some() {
+				return Err(fail(format!("`{path}` is given more than once")));
+			}
+		}
+
+		{
+			let mut tasks = contexts
+				.into_values()
+				.map(|(shim, context)| Either::Left(self.write_shim(shim, context)))
+				.chain(files.iter().map(|(path, contents)| {
+					Either::Right(
+						self.member
+							.workspace()
+							.vfs()
+							.write_file(path, contents.as_bytes())
+							.map_err(|e| Error::vfs(e, path.clone())),
+					)
+				}))
+				.collect::<FuturesUnordered<_>>();
+
+			while tasks.try_next().await?.is_some() {}
+		}
+
+		Ok(files.into_keys().collect())
+	}
+
 	pub(crate) async fn prune_unused_packages(
 		&self,
 		used_packages: impl Iterator<Item = &PackageId>,
 	) -> Result<()> {
-		let used_packages: HashSet<_> = used_packages.map(Self::package_dir_name).collect();
+		let used_packages = used_packages
+			.map(|package| self.package_dir_name(package))
+			.collect::<HashSet<_>>();
 
 		let packages_dir = self.packages_dir();
 
@@ -303,11 +551,51 @@ impl LinkVfs {
 	}
 }
 
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct InstallState {
+	#[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+	files: BTreeSet<VfsPath>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct Shim {
+	pub(crate) package: PackageId,
+	pub(crate) alias: Alias,
+	pub(crate) dependency: PackageId,
+	pub(crate) path: VfsPath,
+	pub(crate) require_path: VfsPath,
+}
+
+impl Shim {
+	pub(crate) fn for_hook(&self, from: &Importer) -> PostInstallShim {
+		PostInstallShim {
+			package: self.package.clone(),
+			alias: self.alias.clone(),
+			dependency: self.dependency.clone(),
+			path: from.diff(&self.path),
+			require_path: from.diff(&self.require_path),
+		}
+	}
+
+	fn contents(&self, context: &str) -> String {
+		let dir = self.path.pop().unwrap().0;
+		let context = if context.is_empty() {
+			format_args!("")
+		} else {
+			format_args!("{context}\n")
+		};
+
+		format!(
+			"local module = require(\"{}\")\n{context}return module",
+			dir.diff(&self.require_path).escape_default()
+		)
+	}
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PackageLinkContext<'a> {
 	pub package_id: &'a PackageId,
 	pub structure: &'a PackageStructure,
-	pub context: &'a str,
 }
 
 /// A package's layout
@@ -331,53 +619,27 @@ pub enum PackageStructure {
 	},
 }
 
-/// A kind of [PackageStructure].
-#[derive(Debug, Clone, Copy)]
-pub enum StructureKind {
-	/// [PackageStructure::Wally]
-	Wally,
-	/// [PackageStructure::Pesde]
-	Pesde,
-	/// [PackageStructure::LegacyPesde]
-	LegacyPesde,
-}
-
 impl PackageStructure {
 	#[must_use]
-	pub fn kind(&self) -> StructureKind {
+	pub const fn place_filter(&self) -> PlaceFilter {
 		match self {
-			Self::Wally { .. } => StructureKind::Wally,
-			Self::Pesde { .. } => StructureKind::Pesde,
-			Self::LegacyPesde { .. } => StructureKind::LegacyPesde,
-		}
-	}
-}
-
-impl StructureKind {
-	#[must_use]
-	pub const fn ignored_directories(self) -> &'static [&'static str] {
-		match self {
-			Self::Wally => &[],
-			Self::Pesde => &["pesde"],
-			Self::LegacyPesde => {
+			Self::Wally { .. } => const { PlaceFilter::new(&[], &[]) },
+			Self::Pesde { .. } => const { PlaceFilter::new(&["pesde"], &[".config.luau"]) },
+			Self::LegacyPesde { .. } => {
 				const {
-					&[
-						TargetKind::Roblox.packages_dir(),
-						TargetKind::RobloxServer.packages_dir(),
-						TargetKind::Lune.packages_dir(),
-						TargetKind::Luau.packages_dir(),
-					]
+					PlaceFilter::new(
+						const {
+							&[
+								TargetKind::Roblox.packages_dir(),
+								TargetKind::RobloxServer.packages_dir(),
+								TargetKind::Lune.packages_dir(),
+								TargetKind::Luau.packages_dir(),
+							]
+						},
+						&[],
+					)
 				}
 			}
-		}
-	}
-
-	#[must_use]
-	pub const fn ignored_files(self) -> &'static [&'static str] {
-		match self {
-			Self::Wally => &[],
-			Self::Pesde => &[".config.luau"],
-			Self::LegacyPesde => &[],
 		}
 	}
 }

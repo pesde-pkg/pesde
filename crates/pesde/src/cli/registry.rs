@@ -69,7 +69,7 @@ pub struct RegistryClient {
 	url: Url,
 	reqwest: reqwest::Client,
 	network_concurrency: Arc<Semaphore>,
-	authorization: Option<Box<str>>,
+	authorization: Option<Box<[u8]>>,
 }
 
 impl RegistryClient {
@@ -77,7 +77,7 @@ impl RegistryClient {
 		url: Url,
 		reqwest: reqwest::Client,
 		network_concurrency: Arc<Semaphore>,
-		authorization: Option<Box<str>>,
+		authorization: Option<Box<[u8]>>,
 	) -> Self {
 		Self {
 			url,
