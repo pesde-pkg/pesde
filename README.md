@@ -23,3 +23,8 @@ For more information about its usage, you can check the
 pesde is heavily inspired by [npm](https://www.npmjs.com/),
 [pnpm](https://pnpm.io/), [Wally](https://wally.run), and
 [Cargo](https://doc.rust-lang.org/cargo/).
+
+## See also
+
+[Lua Virtualizer](https://www.pelock.com/products/lua-virtualizer) — commercial Lua/Luau virtualizer with GUI, CLI, and API.
+
