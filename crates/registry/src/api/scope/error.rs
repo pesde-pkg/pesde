@@ -12,6 +12,9 @@ pub(super) enum Error {
 	#[error(transparent)]
 	Internal(#[from] anyhow::Error),
 
+	#[error("an api configuration parameter was ignored; rebuild request in respect of it")]
+	ApiParameterIgnored,
+
 	#[error(transparent)]
 	Merkleberg(#[from] pesde::merkleberg::Error),
 
@@ -68,9 +71,8 @@ impl ResponseError for Error {
 	fn error_response(&self) -> HttpResponse {
 		let category = match self {
 			Error::Internal(_) => Category::Internal,
-			Error::Merkleberg(pesde::merkleberg::Error::GenProofForInvalidLeaves) => {
-				Category::BadRequest
-			}
+			Error::ApiParameterIgnored
+			| Error::Merkleberg(pesde::merkleberg::Error::GenProofForInvalidLeaves) => Category::BadRequest,
 			Error::Merkleberg(_) => Category::Internal,
 			Error::PublishVersionInPostEntry => Category::BadRequest,
 			Error::ScopeNotFound | Error::EntryNotFound => Category::NotFound,

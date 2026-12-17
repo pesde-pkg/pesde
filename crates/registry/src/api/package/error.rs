@@ -12,6 +12,9 @@ pub(super) enum Error {
 	#[error(transparent)]
 	Internal(#[from] anyhow::Error),
 
+	#[error("an api configuration parameter was ignored; rebuild request in respect of it")]
+	ApiParameterIgnored,
+
 	#[error(transparent)]
 	BodyLimit(#[from] actix_web::body::BodyLimitExceeded),
 
@@ -62,6 +65,7 @@ impl ResponseError for Error {
 	fn error_response(&self) -> HttpResponse {
 		let category = match self {
 			Error::Internal(_) => Category::Internal,
+			Error::ApiParameterIgnored => Category::BadRequest,
 			Error::BodyLimit(_) => Category::BadRequest,
 			Error::MalformedBody => Category::BadRequest,
 			Error::MalformedJson(_) => Category::BadRequest,

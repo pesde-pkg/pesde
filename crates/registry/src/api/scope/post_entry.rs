@@ -20,13 +20,26 @@ use crate::shared::tree::run_tree;
 pub(super) async fn http_v2(
 	db: Db,
 	body: web::Json<Signed<UserScopeOp>>,
+	api_config: actix_web::web::Data<ApiConfig>,
 ) -> Result<impl Responder, Error> {
-	let entry = handler(db.as_ref(), body.into_inner()).await?;
+	let entry = handler(db.as_ref(), body.into_inner(), &api_config).await?;
 	Ok(HttpResponse::Ok().json(entry))
 }
 
-async fn handler(db: &dyn Backend, payload: Signed<UserScopeOp>) -> Result<ScopeEntry, Error> {
-	let UnvalidatedSigned { sig: _, body: op } = payload.inner();
+async fn handler(
+	db: &dyn Backend,
+	payload: Signed<UserScopeOp>,
+	api_config: &ApiConfig,
+) -> Result<ScopeEntry, Error> {
+	let UnvalidatedSigned { sig, body: op } = payload.inner();
+	if !matches!(
+		op,
+		UserScopeOp::RotateKey(_) | UserScopeOp::TransferOwnership(_)
+	) && (!api_config.accepts_public_key(op.signer()) || !api_config.accepts_signature(sig))
+	{
+		return Err(Error::ApiParameterIgnored);
+	}
+
 	let UserScopeOpHeader {
 		common: ScopeOpHeader {
 			scope_id,
@@ -38,6 +51,10 @@ async fn handler(db: &dyn Backend, payload: Signed<UserScopeOp>) -> Result<Scope
 
 	let permissions = match op {
 		UserScopeOp::AddMember(op) => {
+			if !api_config.accepts_consent(op.member()) {
+				return Err(Error::ApiParameterIgnored);
+			}
+
 			// only the owner can append this operation, so this simple check avoids a database lookup for completely
 			// nonsensical data
 			if op.member().consenter() == signer {
@@ -54,6 +71,10 @@ async fn handler(db: &dyn Backend, payload: Signed<UserScopeOp>) -> Result<Scope
 			PermissionWidth::Owner
 		}
 		UserScopeOp::RotateKey(op) => {
+			if !api_config.accepts_consent(op.new_key()) {
+				return Err(Error::ApiParameterIgnored);
+			}
+
 			if op.new_key().consenter() == signer {
 				return Err(Error::KeyChangeNoChange);
 			}
@@ -71,6 +92,10 @@ async fn handler(db: &dyn Backend, payload: Signed<UserScopeOp>) -> Result<Scope
 			None => PermissionWidth::OnlySelf,
 		},
 		UserScopeOp::TransferOwnership(op) => {
+			if !api_config.accepts_consent(op.new_owner()) {
+				return Err(Error::ApiParameterIgnored);
+			}
+
 			if signer == op.new_owner().consenter() {
 				return Err(Error::KeyChangeNoChange);
 			}
@@ -216,6 +241,18 @@ async fn handler(db: &dyn Backend, payload: Signed<UserScopeOp>) -> Result<Scope
 			}
 			UserScopeOp::TransferOwnership(op) => {
 				scope_state.owner = op.new_owner().consenter().clone();
+				run_tree(
+					scope_id,
+					tx,
+					&mut scope_state,
+					&claimed_state.scope_members_root,
+					async |tree| {
+						tree.delete(&ScopeMember(op.new_owner().consenter().clone()))
+							.await?;
+						Ok::<_, Error>(())
+					},
+				)
+				.await?;
 			}
 			UserScopeOp::PublishVersion(_) => unreachable!(),
 			UserScopeOp::SetYanked(SetYankedUserScopeOpBody {

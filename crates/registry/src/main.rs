@@ -6,6 +6,9 @@ use actix_web::middleware::NormalizePath;
 use actix_web::middleware::TrailingSlash;
 use actix_web::middleware::from_fn;
 use actix_web::web;
+use pesde::registry::ApiConfig;
+use pesde::signature::PublicKeyAlgorithm;
+use pesde::signature::SignatureKind;
 use pesde_registry_core::db::Backend;
 use rusty_s3::Bucket;
 use rusty_s3::Credentials;
@@ -66,6 +69,13 @@ async fn main() -> std::io::Result<()> {
 		.await
 		.unwrap_or(4 * 1024 * 1024);
 
+	let api_config = ApiConfig {
+		max_api_version: api::MAX,
+		allowed_public_key_algorithms: [PublicKeyAlgorithm::Ed25519].into(),
+		allowed_signatures: [SignatureKind::SshEd25519].into(),
+	};
+	let api_config = web::Data::new(api_config);
+
 	let db = shared::db::connect(&Env::new("DATABASE_URL").get().await)
 		.await
 		.map_err(std::io::Error::other)?;
@@ -122,6 +132,7 @@ async fn main() -> std::io::Result<()> {
 		App::new()
 			.app_data(app_state.clone())
 			.app_data(db.clone())
+			.app_data(api_config.clone())
 			.wrap(NormalizePath::new(TrailingSlash::Trim))
 			.wrap(Cors::permissive())
 			.wrap(TracingLogger::default())

@@ -1,5 +1,6 @@
 //! Data models for the registry
 
+use std::collections::HashSet;
 use std::convert::Infallible;
 use std::fmt::Display;
 use std::io::Write;
@@ -17,7 +18,9 @@ use crate::__private::ser_display_deser_fromstr;
 use crate::hash::Blake3Hash;
 use crate::hash::Hash;
 use crate::signature::PublicKey;
+use crate::signature::PublicKeyAlgorithm;
 use crate::signature::Signature;
+use crate::signature::SignatureKind;
 
 mod ops;
 pub use ops::*;
@@ -28,6 +31,31 @@ pub use version::*;
 mod scope;
 pub use scope::*;
 pub mod manifest;
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ApiConfig {
+	pub max_api_version: u32,
+	pub allowed_public_key_algorithms: HashSet<PublicKeyAlgorithm>,
+	pub allowed_signatures: HashSet<SignatureKind>,
+}
+
+impl ApiConfig {
+	#[must_use]
+	pub fn accepts_signature(&self, signature: &Signature) -> bool {
+		self.allowed_signatures.contains(&signature.kind())
+	}
+
+	#[must_use]
+	pub fn accepts_public_key(&self, public_key: &PublicKey) -> bool {
+		self.allowed_public_key_algorithms
+			.contains(&public_key.algorithm())
+	}
+
+	#[must_use]
+	pub fn accepts_consent<T: Tagged>(&self, consent: &Consent<T>) -> bool {
+		self.accepts_public_key(consent.consenter()) && self.accepts_signature(&consent.inner().sig)
+	}
+}
 
 /// A tagged object
 pub trait Tagged: crate::sealed::Sealed {

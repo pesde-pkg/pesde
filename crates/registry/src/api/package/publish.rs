@@ -9,6 +9,7 @@ use actix_web::web;
 use actix_web::web::Bytes;
 use pesde::MANIFEST_FILE_NAME;
 use pesde::hash::Hash;
+use pesde::registry::ApiConfig;
 use pesde::registry::Canonical as _;
 use pesde::registry::CurrentHash;
 use pesde::registry::Entry;
@@ -50,6 +51,7 @@ const JSON_BODY_LIMIT: usize = 1024 * 1024;
 pub(super) async fn http_v2(
 	db: Db,
 	app_state: web::Data<AppState>,
+	api_config: web::Data<ApiConfig>,
 	payload: web::Payload,
 ) -> Result<impl Responder, Error> {
 	let bytes_result = payload
@@ -71,7 +73,14 @@ pub(super) async fn http_v2(
 	let body: PublishPackageBody =
 		serde_json::from_slice(&bytes[..separator_idx]).map_err(Error::MalformedJson)?;
 
-	let entry = handler(db.as_ref(), &app_state.blob_storage, body, archive_bytes).await?;
+	let entry = handler(
+		db.as_ref(),
+		&app_state.blob_storage,
+		&api_config,
+		body,
+		archive_bytes,
+	)
+	.await?;
 
 	// if let Err(e) = app_state
 	// 	.search
@@ -87,6 +96,7 @@ pub(super) async fn http_v2(
 async fn handler(
 	db: &dyn Backend,
 	blob: &BlobStorage,
+	api_config: &ApiConfig,
 	body: PublishPackageBody,
 	archive: Bytes,
 ) -> Result<ScopeEntry, Error> {
@@ -96,7 +106,7 @@ async fn handler(
 	} = body;
 
 	let UnvalidatedSigned {
-		sig: _,
+		sig,
 		body:
 			PublishVersionUserScopeOpBody {
 				header,
@@ -105,6 +115,10 @@ async fn handler(
 				manifest_hash,
 			},
 	} = publish_version.inner();
+
+	if !api_config.accepts_public_key(&header.signer) || !api_config.accepts_signature(sig) {
+		return Err(Error::ApiParameterIgnored);
+	}
 
 	if Hash::digest(archive_hash.algorithm(), &archive) != *archive_hash {
 		return Err(Error::HashMismatch);
@@ -190,13 +204,17 @@ async fn handler(
 
 	let (tx, scope_size) = if let Some(scope_genesis) = scope_genesis {
 		let UnvalidatedSigned {
-			sig: _,
+			sig,
 			body: ScopeGenesisPayload {
 				scope_id,
 				owner,
 				first_entry_hash,
 			},
 		} = scope_genesis.inner();
+
+		if !api_config.accepts_signature(sig) {
+			return Err(Error::ApiParameterIgnored);
+		}
 
 		if *scope_id != header.scope_id {
 			return Err(Error::BadGenesisEntry);
