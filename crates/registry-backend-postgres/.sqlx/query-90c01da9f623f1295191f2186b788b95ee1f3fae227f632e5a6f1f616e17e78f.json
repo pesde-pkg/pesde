@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT kind AS \"kind: TreeKind\" FROM deprecations_node WHERE blake3 = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind: TreeKind",
+        "type_info": {
+          "Custom": {
+            "name": "tree_kind",
+            "kind": {
+              "Enum": [
+                "leaf",
+                "internal"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "deprecations_node",
+            "name": "kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "90c01da9f623f1295191f2186b788b95ee1f3fae227f632e5a6f1f616e17e78f"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO admin_scope_log_entry (scope, idx, op_kind) VALUES ($1, $2, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        {
+          "Custom": {
+            "name": "admin_op_kind",
+            "kind": {
+              "Enum": [
+                "transfer_ownership",
+                "set_yanked"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6140f4b0a86303291f998dd93491b478653d53b8ea2b0b1fc2a6dc9dbe028b53"
+}

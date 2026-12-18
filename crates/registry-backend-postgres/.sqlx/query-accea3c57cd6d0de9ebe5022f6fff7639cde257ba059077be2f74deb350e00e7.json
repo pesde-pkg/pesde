@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT package.local_name_blake3 AS \"local_name_blake3: Pg<CurrentHash>\"\nFROM deprecations_internal_node_key AS key\nINNER JOIN package ON package.scope=key.scope AND package.idx=key.package_idx\nWHERE key.node_blake3 = $1\nORDER BY key.idx",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "local_name_blake3: Pg<CurrentHash>",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "package",
+            "name": "local_name_blake3"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "accea3c57cd6d0de9ebe5022f6fff7639cde257ba059077be2f74deb350e00e7"
+}

@@ -1,0 +1,73 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT\n\tpackage.local_name_blake3 AS \"local_name_blake3: Pg<CurrentHash>\",\n\tentry.reason_algorithm AS \"reason_algorithm: Pg<HashAlgorithm>\",\n\tentry.reason_digest,\n\tplaintext.value\nFROM deprecations_leaf_node_entry AS entry\nINNER JOIN package ON package.scope=entry.scope AND package.idx=entry.package_idx\nINNER JOIN plaintext ON plaintext.digest=entry.reason_digest AND plaintext.algorithm=entry.reason_algorithm\nWHERE entry.node_blake3 = $1\nORDER BY entry.idx",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "local_name_blake3: Pg<CurrentHash>",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "package",
+            "name": "local_name_blake3"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reason_algorithm: Pg<HashAlgorithm>",
+        "type_info": {
+          "Custom": {
+            "name": "hash_algorithm",
+            "kind": {
+              "Enum": [
+                "blake3"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "deprecations_leaf_node_entry",
+            "name": "reason_algorithm"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "reason_digest",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "deprecations_leaf_node_entry",
+            "name": "reason_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "value",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plaintext",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "397383e2ee6b6adcf5328f0ec2db4f6f16f4b50c05175729ac8de2e8a471ddd5"
+}

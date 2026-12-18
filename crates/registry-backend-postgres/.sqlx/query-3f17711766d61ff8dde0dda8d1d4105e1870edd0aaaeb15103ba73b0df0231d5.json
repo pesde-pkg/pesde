@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nINSERT INTO scope_members_leaf_node_entry (node_blake3, idx, member, grant_blake3)\nSELECT $1::BYTEA, (entry.ord - 1)::SMALLINT, entry.member, entry.grant_blake3\nFROM UNNEST($2::BYTEA[], $3::BYTEA[]) WITH ORDINALITY AS entry (member, grant_blake3, ord)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "ByteaArray",
+        "ByteaArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3f17711766d61ff8dde0dda8d1d4105e1870edd0aaaeb15103ba73b0df0231d5"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT node.blake3 AS \"blake3: Pg<CurrentHash>\"\nFROM UNNEST($1::BIGINT[]) WITH ORDINALITY AS requested (pos, ord)\nINNER JOIN global_log_node AS node ON node.pos=requested.pos\nORDER BY requested.ord",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "blake3: Pg<CurrentHash>",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "global_log_node",
+            "name": "blake3"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cce833efaa53aba546bbfc2184d6367fc860c68a3d00b23326b0bf89f5055d65"
+}

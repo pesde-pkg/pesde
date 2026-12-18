@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT scope_log_node.blake3 AS \"blake3: Pg<CurrentHash>\"\nFROM scope_log_node\nINNER JOIN global_log_scope_genesis_entry ON global_log_scope_genesis_entry.idx=scope_log_node.scope\nWHERE global_log_scope_genesis_entry.name_blake3 = $1 AND scope_log_node.pos = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "blake3: Pg<CurrentHash>",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "scope_log_node",
+            "name": "blake3"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3789133618db2337349e4871095426006b2f99fe986fdcab9fd7485335a061a6"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO global_log_entry (idx, pos, op_kind, published_at) VALUES ($1, $2, $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        {
+          "Custom": {
+            "name": "global_op_kind",
+            "kind": {
+              "Enum": [
+                "scope_genesis"
+              ]
+            }
+          }
+        },
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cf534ccf3df7be4248d0cac07d9de696d95ff73aaaf10b644ff5bafde395735a"
+}

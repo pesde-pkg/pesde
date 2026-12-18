@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO signed_rotate_key_scope_log_entry (scope, idx, new_key, consent_kind, consent, nonce) VALUES ($1, $2, $3, $4, $5, $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        {
+          "Custom": {
+            "name": "blake3_hash",
+            "kind": {
+              "Domain": "Bytea"
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "signature_kind",
+            "kind": {
+              "Enum": [
+                "ssh_ed25519"
+              ]
+            }
+          }
+        },
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "533016ce6233d7663f412a15d9e2eb4fbb325bcf606563a21e8ef76941006645"
+}

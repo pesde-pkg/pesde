@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT node.blake3 AS \"blake3: Pg<CurrentHash>\"\nFROM UNNEST($2::BIGINT[]) WITH ORDINALITY AS requested (pos, ord)\nINNER JOIN global_log_scope_genesis_entry AS genesis ON genesis.name_blake3 = $1\nINNER JOIN scope_log_node AS node ON node.scope=genesis.idx AND node.pos=requested.pos\nORDER BY requested.ord",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "blake3: Pg<CurrentHash>",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "scope_log_node",
+            "name": "blake3"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "17c5af9e4fd7facf8949900864a1e220eeb557953d29f927231c70818c039692"
+}

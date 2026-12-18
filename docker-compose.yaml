@@ -1,13 +1,13 @@
 name: pesde tests
 services:
   db:
-    image: mariadb:11.8
+    image: postgres:19
     environment:
-      MARIADB_ROOT_PASSWORD: root
+      POSTGRES_PASSWORD: root
     ports:
-      - "3306:3306"
+      - "5432:5432"
     volumes:
-      - db:/var/lib/mysql
+      - db:/var/lib/postgresql
     restart: unless-stopped
 
 volumes:

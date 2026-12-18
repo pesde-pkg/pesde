@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT kind AS \"kind: TreeKind\" FROM scope_members_node WHERE blake3 = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind: TreeKind",
+        "type_info": {
+          "Custom": {
+            "name": "tree_kind",
+            "kind": {
+              "Enum": [
+                "leaf",
+                "internal"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "scope_members_node",
+            "name": "kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "764b796d687186f78db2590675a42d0446b8cccef5489b1a08f755682f598863"
+}

@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO signed_set_deprecation_scope_log_entry (scope, idx, package_idx, reason_algorithm, reason_digest) VALUES ($1, $2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        {
+          "Custom": {
+            "name": "hash_algorithm",
+            "kind": {
+              "Enum": [
+                "blake3"
+              ]
+            }
+          }
+        },
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8b403c370976c0b340fbdc9ac6dc4b8a384f07734f2579f3b8170510d2b20869"
+}

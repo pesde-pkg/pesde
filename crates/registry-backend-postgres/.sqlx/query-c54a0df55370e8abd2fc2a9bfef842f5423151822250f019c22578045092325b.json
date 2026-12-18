@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nINSERT INTO versions_internal_node_child (node_blake3, idx, child_blake3)\nSELECT $1::BYTEA, (child.ord - 1)::SMALLINT, child.blake3\nFROM UNNEST($2::BYTEA[]) WITH ORDINALITY AS child (blake3, ord)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "ByteaArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c54a0df55370e8abd2fc2a9bfef842f5423151822250f019c22578045092325b"
+}

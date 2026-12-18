@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT blake3 AS \"blake3: Pg<CurrentHash>\" FROM global_log_node WHERE pos = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "blake3: Pg<CurrentHash>",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "global_log_node",
+            "name": "blake3"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "84084abc2e32185ec6f100709f539c1905bdc76bcdbedc792a7b33550d279b6e"
+}

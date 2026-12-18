@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT package.idx\nFROM UNNEST($2::BYTEA[]) WITH ORDINALITY AS requested (local_name, ord)\nINNER JOIN package ON package.scope = $1 AND package.local_name_blake3=requested.local_name\nORDER BY requested.ord",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "idx",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "package",
+            "name": "idx"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "ByteaArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "56ca263c7267458b243fd2825105482844c7a3bc5d068f60a1eb1f8f5fd4b259"
+}

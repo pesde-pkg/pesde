@@ -83,6 +83,8 @@ macro_rules! bounded_impl {
 					where
 						E: serde::de::Error,
 					{
+						// infallible parse errors trigger unreachable code
+						#[allow(unreachable_code)]
 						match $name::<N>::from_str(v) {
 							Ok(v) => Ok(v),
 							Err(BoundedFromStrError::Size(e)) => {

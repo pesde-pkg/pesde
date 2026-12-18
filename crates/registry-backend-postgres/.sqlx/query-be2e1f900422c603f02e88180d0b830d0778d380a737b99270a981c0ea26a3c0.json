@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT idx FROM global_log_scope_genesis_entry WHERE name_blake3 = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "idx",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "global_log_scope_genesis_entry",
+            "name": "idx"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "be2e1f900422c603f02e88180d0b830d0778d380a737b99270a981c0ea26a3c0"
+}

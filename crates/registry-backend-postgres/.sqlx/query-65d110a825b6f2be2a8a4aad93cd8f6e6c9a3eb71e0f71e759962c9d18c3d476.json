@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT idx + 1 AS \"size!\"\nFROM global_log_scope_genesis_entry\nORDER BY idx DESC\nLIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "size!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "65d110a825b6f2be2a8a4aad93cd8f6e6c9a3eb71e0f71e759962c9d18c3d476"
+}

@@ -1,0 +1,107 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT\n\tsigned_add_member_scope_log_entry.consent_kind AS \"consent_kind: Pg<SignatureKind>\",\n\tsigned_add_member_scope_log_entry.consent,\n\tsigned_add_member_scope_log_entry.nonce,\n\tsigned_add_member_scope_log_entry.grant_blake3 AS \"grant_blake3: Pg<CurrentHash>\",\n\tpublic_key.algorithm AS \"algorithm: Pg<PublicKeyAlgorithm>\",\n\tpublic_key.data\nFROM signed_add_member_scope_log_entry\nINNER JOIN public_key ON public_key.id=signed_add_member_scope_log_entry.member\nWHERE signed_add_member_scope_log_entry.scope = $1 AND signed_add_member_scope_log_entry.idx = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "consent_kind: Pg<SignatureKind>",
+        "type_info": {
+          "Custom": {
+            "name": "signature_kind",
+            "kind": {
+              "Enum": [
+                "ssh_ed25519"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "signed_add_member_scope_log_entry",
+            "name": "consent_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "consent",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "signed_add_member_scope_log_entry",
+            "name": "consent"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "nonce",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "signed_add_member_scope_log_entry",
+            "name": "nonce"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "grant_blake3: Pg<CurrentHash>",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "signed_add_member_scope_log_entry",
+            "name": "grant_blake3"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "algorithm: Pg<PublicKeyAlgorithm>",
+        "type_info": {
+          "Custom": {
+            "name": "public_key_algorithm",
+            "kind": {
+              "Enum": [
+                "ed25519"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "public_key",
+            "name": "algorithm"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "data",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "public_key",
+            "name": "data"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "08d4afc70118b28d2fd03208bde61d55a998d7023ad4cfdb555944320e1ebd2b"
+}

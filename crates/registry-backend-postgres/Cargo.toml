@@ -1,0 +1,18 @@
+[package]
+name = "pesde-registry-backend-postgres"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+futures = { workspace = true }
+itertools = { workspace = true }
+sqlx = { workspace = true, features = ["postgres", "chrono"] }
+
+pesde = { path = "../pesde", default-features = false }
+pesde-registry-core = { path = "../registry-core" }

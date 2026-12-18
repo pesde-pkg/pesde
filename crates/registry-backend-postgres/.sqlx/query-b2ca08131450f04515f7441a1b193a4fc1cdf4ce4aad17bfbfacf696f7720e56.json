@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT kind AS \"kind: TreeKind\" FROM versions_node WHERE blake3 = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind: TreeKind",
+        "type_info": {
+          "Custom": {
+            "name": "tree_kind",
+            "kind": {
+              "Enum": [
+                "leaf",
+                "internal"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "versions_node",
+            "name": "kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b2ca08131450f04515f7441a1b193a4fc1cdf4ce4aad17bfbfacf696f7720e56"
+}

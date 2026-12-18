@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nWITH RECURSIVE\nhead AS (\n\tSELECT scope_log_entry.owner, scope_log_entry.scope_members_root_blake3\n\tFROM global_log_scope_genesis_entry\n\tINNER JOIN scope_log_entry ON scope_log_entry.scope=global_log_scope_genesis_entry.idx\n\tWHERE global_log_scope_genesis_entry.name_blake3 = $1\n\tORDER BY scope_log_entry.idx DESC\n\tLIMIT 1\n),\nmembers_tree (blake3) AS (\n\tSELECT head.scope_members_root_blake3\n\tFROM head\n\tUNION\n\tSELECT child.child_blake3\n\tFROM members_tree\n\tINNER JOIN scope_members_internal_node_child AS child ON child.node_blake3 = members_tree.blake3\n)\nSELECT\n\tEXISTS(SELECT 1 FROM global_log_scope_genesis_entry WHERE global_log_scope_genesis_entry.name_blake3 = $1) AS \"scope_exists!\",\n\tEXISTS(SELECT 1 FROM head WHERE head.owner = $2) AS \"is_owner!\",\n\tEXISTS(\n\t\tSELECT 1\n\t\tFROM members_tree\n\t\tINNER JOIN scope_members_leaf_node_entry AS entry ON entry.node_blake3 = members_tree.blake3\n\t\tWHERE entry.member = $2\n\t) AS \"is_member!\",\n\tEXISTS(\n\t\tSELECT 1\n\t\tFROM members_tree\n\t\tINNER JOIN scope_members_leaf_node_entry AS entry ON entry.node_blake3 = members_tree.blake3\n\t\tWHERE entry.member = $2 AND (\n\t\t\tNOT EXISTS(SELECT 1 FROM member_grant_package AS granted WHERE granted.grant_blake3 = entry.grant_blake3)\n\t\t\tOR EXISTS(SELECT 1 FROM member_grant_package AS granted WHERE granted.grant_blake3 = entry.grant_blake3 AND granted.local_name_blake3 = $3)\n\t\t)\n\t) AS \"has_package!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "scope_exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "is_owner!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "is_member!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "has_package!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "a4d02207e535068720d4627333ee66fd70578bc8ed842c56702ba948cc77f79b"
+}

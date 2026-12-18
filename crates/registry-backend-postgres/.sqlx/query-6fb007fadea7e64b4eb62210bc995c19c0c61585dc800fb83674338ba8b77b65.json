@@ -1,0 +1,106 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT\n    global_log_scope_genesis_entry.sig_kind AS \"sig_kind: Pg<SignatureKind>\",\n    global_log_scope_genesis_entry.sig,\n    global_log_scope_genesis_entry.first_entry_hash AS \"first_entry_hash: Pg<CurrentHash>\",\n    global_log_scope_genesis_entry.name_blake3 AS \"name_blake3: Pg<CurrentHash>\",\n    public_key.algorithm AS \"kind: Pg<PublicKeyAlgorithm>\",\n\tpublic_key.data\nFROM global_log_scope_genesis_entry\nINNER JOIN public_key ON public_key.id=global_log_scope_genesis_entry.owner_id\nWHERE global_log_scope_genesis_entry.idx = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sig_kind: Pg<SignatureKind>",
+        "type_info": {
+          "Custom": {
+            "name": "signature_kind",
+            "kind": {
+              "Enum": [
+                "ssh_ed25519"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "global_log_scope_genesis_entry",
+            "name": "sig_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "sig",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "global_log_scope_genesis_entry",
+            "name": "sig"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "first_entry_hash: Pg<CurrentHash>",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "global_log_scope_genesis_entry",
+            "name": "first_entry_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name_blake3: Pg<CurrentHash>",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "global_log_scope_genesis_entry",
+            "name": "name_blake3"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "kind: Pg<PublicKeyAlgorithm>",
+        "type_info": {
+          "Custom": {
+            "name": "public_key_algorithm",
+            "kind": {
+              "Enum": [
+                "ed25519"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "public_key",
+            "name": "algorithm"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "data",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "public_key",
+            "name": "data"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6fb007fadea7e64b4eb62210bc995c19c0c61585dc800fb83674338ba8b77b65"
+}

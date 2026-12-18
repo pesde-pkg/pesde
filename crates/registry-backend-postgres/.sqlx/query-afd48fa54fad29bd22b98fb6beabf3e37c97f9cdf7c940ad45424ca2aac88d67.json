@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO signed_transfer_ownership_scope_log_entry (scope, idx, consent_kind, consent, nonce) VALUES ($1, $2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        {
+          "Custom": {
+            "name": "signature_kind",
+            "kind": {
+              "Enum": [
+                "ssh_ed25519"
+              ]
+            }
+          }
+        },
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "afd48fa54fad29bd22b98fb6beabf3e37c97f9cdf7c940ad45424ca2aac88d67"
+}

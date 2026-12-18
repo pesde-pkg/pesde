@@ -4,7 +4,7 @@ COPY . .
 
 RUN apk update && apk add musl-dev libressl-dev
 
-RUN cargo build --release -p pesde-registry --features mysql
+RUN cargo build --release -p pesde-registry --all-features
 
 FROM alpine:3.24
 

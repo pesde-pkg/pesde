@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT child_blake3 AS \"child_blake3: Pg<CurrentHash>\"\nFROM versions_internal_node_child\nWHERE node_blake3 = $1\nORDER BY idx",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "child_blake3: Pg<CurrentHash>",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "versions_internal_node_child",
+            "name": "child_blake3"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4217d44dde2e31930544bd6e4a87a59494608c567b219dc3946e93d4e53a26dc"
+}

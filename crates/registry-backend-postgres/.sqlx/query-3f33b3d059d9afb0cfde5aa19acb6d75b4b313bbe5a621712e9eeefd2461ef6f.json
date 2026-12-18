@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT child_blake3 AS \"child_blake3: Pg<CurrentHash>\"\nFROM scope_members_internal_node_child\nWHERE node_blake3 = $1\nORDER BY idx",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "child_blake3: Pg<CurrentHash>",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "scope_members_internal_node_child",
+            "name": "child_blake3"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3f33b3d059d9afb0cfde5aa19acb6d75b4b313bbe5a621712e9eeefd2461ef6f"
+}

@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT op_kind AS \"op_kind: OpKind\", published_at FROM global_log_entry WHERE idx = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "op_kind: OpKind",
+        "type_info": {
+          "Custom": {
+            "name": "global_op_kind",
+            "kind": {
+              "Enum": [
+                "scope_genesis"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "global_log_entry",
+            "name": "op_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "published_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "global_log_entry",
+            "name": "published_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "1a259e1d98c2aa42888b56312dbe733ac21bb0b5e6a32c76f6b9168ea7eea308"
+}

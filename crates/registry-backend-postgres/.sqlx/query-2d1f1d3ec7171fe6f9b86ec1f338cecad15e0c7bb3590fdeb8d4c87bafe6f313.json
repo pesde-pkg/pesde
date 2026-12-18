@@ -1,0 +1,51 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO signed_scope_log_entry (scope, idx, op_kind, signer, sig_kind, sig) VALUES ($1, $2, $3, $4, $5, $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        {
+          "Custom": {
+            "name": "signed_op_kind",
+            "kind": {
+              "Enum": [
+                "add_member",
+                "update_member_grant",
+                "rotate_key",
+                "remove_member",
+                "transfer_ownership",
+                "publish_version",
+                "set_yanked",
+                "set_deprecation"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "blake3_hash",
+            "kind": {
+              "Domain": "Bytea"
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "signature_kind",
+            "kind": {
+              "Enum": [
+                "ssh_ed25519"
+              ]
+            }
+          }
+        },
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2d1f1d3ec7171fe6f9b86ec1f338cecad15e0c7bb3590fdeb8d4c87bafe6f313"
+}

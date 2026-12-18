@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT package.local_name_blake3 AS \"local_name_blake3: Pg<CurrentHash>\", package_version.version, signed_set_yanked_scope_log_entry.yanked AS \"yanked: bool\"\nFROM signed_set_yanked_scope_log_entry\nINNER JOIN package_version ON package_version.scope=signed_set_yanked_scope_log_entry.scope AND package_version.idx=signed_set_yanked_scope_log_entry.version_idx\nINNER JOIN package ON package.scope=package_version.scope AND package.idx=package_version.package_idx\nWHERE signed_set_yanked_scope_log_entry.scope = $1 AND signed_set_yanked_scope_log_entry.idx = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "local_name_blake3: Pg<CurrentHash>",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "package",
+            "name": "local_name_blake3"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "package_version",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "yanked: bool",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "signed_set_yanked_scope_log_entry",
+            "name": "yanked"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a8f90d1de33f8294fc40b160ed31f0dacd59a838c0e51bd2aa114655a3babcfb"
+}

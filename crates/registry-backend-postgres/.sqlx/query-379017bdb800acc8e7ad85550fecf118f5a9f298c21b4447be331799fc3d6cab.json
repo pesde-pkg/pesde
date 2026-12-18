@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT requested.ord AS \"ord!\", member_grant_package.local_name_blake3 AS \"package?: Pg<CurrentHash>\", plaintext.value AS \"plaintext?\"\nFROM UNNEST($1::BYTEA[]) WITH ORDINALITY AS requested (blake3, ord)\nINNER JOIN member_grant ON member_grant.blake3=requested.blake3\nLEFT JOIN member_grant_package ON member_grant_package.grant_blake3=member_grant.blake3\nLEFT JOIN plaintext ON plaintext.digest=member_grant_package.local_name_blake3 AND plaintext.algorithm=member_grant_package.local_name_algorithm\nORDER BY requested.ord, member_grant_package.local_name_blake3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ord!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "package?: Pg<CurrentHash>",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "member_grant_package",
+            "name": "local_name_blake3"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "plaintext?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plaintext",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "ByteaArray"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      true
+    ]
+  },
+  "hash": "379017bdb800acc8e7ad85550fecf118f5a9f298c21b4447be331799fc3d6cab"
+}

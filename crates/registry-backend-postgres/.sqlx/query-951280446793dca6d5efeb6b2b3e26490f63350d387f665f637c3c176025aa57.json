@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT\n\tpublic_key.algorithm AS \"algorithm?: Pg<PublicKeyAlgorithm>\",\n\tpublic_key.data AS \"data?\"\nFROM signed_remove_member_scope_log_entry\nLEFT JOIN public_key ON public_key.id=signed_remove_member_scope_log_entry.member\nWHERE signed_remove_member_scope_log_entry.scope = $1 AND signed_remove_member_scope_log_entry.idx = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "algorithm?: Pg<PublicKeyAlgorithm>",
+        "type_info": {
+          "Custom": {
+            "name": "public_key_algorithm",
+            "kind": {
+              "Enum": [
+                "ed25519"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "public_key",
+            "name": "algorithm"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "data?",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "public_key",
+            "name": "data"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "951280446793dca6d5efeb6b2b3e26490f63350d387f665f637c3c176025aa57"
+}

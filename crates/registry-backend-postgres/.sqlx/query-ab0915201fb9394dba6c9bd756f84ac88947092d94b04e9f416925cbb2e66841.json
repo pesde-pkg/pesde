@@ -1,0 +1,128 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT\n\tpackage.local_name_blake3 AS \"local_name_blake3: Pg<CurrentHash>\",\n\tpackage_version.version,\n\tpackage_version.archive_algorithm AS \"archive_algorithm: Pg<HashAlgorithm>\",\n\tpackage_version.archive_digest,\n\tpackage_version.manifest_algorithm AS \"manifest_algorithm: Pg<HashAlgorithm>\",\n\tpackage_version.manifest_digest,\n\tentry.yank_state AS \"yank_state: Pg<VersionYankState>\"\nFROM versions_leaf_node_entry AS entry\nINNER JOIN package_version ON package_version.scope=entry.scope AND package_version.idx=entry.version_idx\nINNER JOIN package ON package.scope=package_version.scope AND package.idx=package_version.package_idx\nWHERE entry.node_blake3 = $1\nORDER BY entry.idx",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "local_name_blake3: Pg<CurrentHash>",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "package",
+            "name": "local_name_blake3"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "package_version",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "archive_algorithm: Pg<HashAlgorithm>",
+        "type_info": {
+          "Custom": {
+            "name": "hash_algorithm",
+            "kind": {
+              "Enum": [
+                "blake3"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "package_version",
+            "name": "archive_algorithm"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "archive_digest",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "package_version",
+            "name": "archive_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "manifest_algorithm: Pg<HashAlgorithm>",
+        "type_info": {
+          "Custom": {
+            "name": "hash_algorithm",
+            "kind": {
+              "Enum": [
+                "blake3"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "package_version",
+            "name": "manifest_algorithm"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "manifest_digest",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "package_version",
+            "name": "manifest_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "yank_state: Pg<VersionYankState>",
+        "type_info": {
+          "Custom": {
+            "name": "version_yank_state",
+            "kind": {
+              "Enum": [
+                "yanked",
+                "admin_yanked"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "versions_leaf_node_entry",
+            "name": "yank_state"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "ab0915201fb9394dba6c9bd756f84ac88947092d94b04e9f416925cbb2e66841"
+}

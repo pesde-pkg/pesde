@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT op_kind AS \"op_kind: AdminOpKind\"\nFROM admin_scope_log_entry\nWHERE scope = $1 AND idx = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "op_kind: AdminOpKind",
+        "type_info": {
+          "Custom": {
+            "name": "admin_op_kind",
+            "kind": {
+              "Enum": [
+                "transfer_ownership",
+                "set_yanked"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "admin_scope_log_entry",
+            "name": "op_kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9263e9e9f8693b48ed16005d7114a137e6795c9e71e5eb1ee27616c7c938f8ac"
+}

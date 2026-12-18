@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nINSERT INTO public_key (id, algorithm, data)\nSELECT new.id, new.algorithm, new.data\nFROM UNNEST($1::BYTEA[], $2::public_key_algorithm[], $3::BYTEA[]) AS new (id, algorithm, data)\nORDER BY new.id\nON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "ByteaArray",
+        {
+          "Custom": {
+            "name": "public_key_algorithm[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "public_key_algorithm",
+                  "kind": {
+                    "Enum": [
+                      "ed25519"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "ByteaArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "740192671bd1a32457b4da82b18f469535fbc959d114588c5efda2fa7211c24a"
+}

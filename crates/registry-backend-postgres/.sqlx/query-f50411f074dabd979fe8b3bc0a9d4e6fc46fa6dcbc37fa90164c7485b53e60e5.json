@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO global_log_node (pos, blake3) SELECT * FROM UNNEST($1::BIGINT[], $2::BYTEA[]) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "ByteaArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f50411f074dabd979fe8b3bc0a9d4e6fc46fa6dcbc37fa90164c7485b53e60e5"
+}

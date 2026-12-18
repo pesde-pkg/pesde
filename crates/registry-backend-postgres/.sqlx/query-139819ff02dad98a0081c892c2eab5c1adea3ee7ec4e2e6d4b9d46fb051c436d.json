@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT package.local_name_blake3 AS \"local_name_blake3: Pg<CurrentHash>\", signed_set_deprecation_scope_log_entry.reason_algorithm AS \"reason_algorithm: Pg<HashAlgorithm>\", signed_set_deprecation_scope_log_entry.reason_digest, plaintext.value AS \"plaintext?\"\nFROM signed_set_deprecation_scope_log_entry\nINNER JOIN package ON package.scope=signed_set_deprecation_scope_log_entry.scope AND package.idx=signed_set_deprecation_scope_log_entry.package_idx\nLEFT JOIN plaintext ON plaintext.digest=signed_set_deprecation_scope_log_entry.reason_digest AND plaintext.algorithm=signed_set_deprecation_scope_log_entry.reason_algorithm\nWHERE signed_set_deprecation_scope_log_entry.scope = $1 AND signed_set_deprecation_scope_log_entry.idx = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "local_name_blake3: Pg<CurrentHash>",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "package",
+            "name": "local_name_blake3"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reason_algorithm: Pg<HashAlgorithm>",
+        "type_info": {
+          "Custom": {
+            "name": "hash_algorithm",
+            "kind": {
+              "Enum": [
+                "blake3"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "signed_set_deprecation_scope_log_entry",
+            "name": "reason_algorithm"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "reason_digest",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "signed_set_deprecation_scope_log_entry",
+            "name": "reason_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "plaintext?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plaintext",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "139819ff02dad98a0081c892c2eab5c1adea3ee7ec4e2e6d4b9d46fb051c436d"
+}

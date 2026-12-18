@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nINSERT INTO versions_leaf_node_entry (node_blake3, idx, scope, version_idx, yank_state)\nSELECT $1::BYTEA, (entry.ord - 1)::SMALLINT, $2::BIGINT, entry.version_idx, entry.yank_state\nFROM UNNEST($3::BIGINT[], $4::version_yank_state[]) WITH ORDINALITY AS entry (version_idx, yank_state, ord)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Int8",
+        "Int8Array",
+        {
+          "Custom": {
+            "name": "version_yank_state[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "version_yank_state",
+                  "kind": {
+                    "Enum": [
+                      "yanked",
+                      "admin_yanked"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f4ae7a48e0b411b8fd0503e30fd071c1143ea9435085cd8857fbfa849d7e1e0c"
+}

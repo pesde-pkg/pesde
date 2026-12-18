@@ -1,0 +1,95 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT\n\tsigned_transfer_ownership_scope_log_entry.consent_kind AS \"consent_kind: Pg<SignatureKind>\",\n\tsigned_transfer_ownership_scope_log_entry.consent,\n\tsigned_transfer_ownership_scope_log_entry.nonce,\n\tpublic_key.algorithm AS \"algorithm: Pg<PublicKeyAlgorithm>\",\n\tpublic_key.data\nFROM signed_transfer_ownership_scope_log_entry\nINNER JOIN scope_log_entry ON scope_log_entry.scope=signed_transfer_ownership_scope_log_entry.scope AND scope_log_entry.idx=signed_transfer_ownership_scope_log_entry.idx\nINNER JOIN public_key ON public_key.id=scope_log_entry.owner\nWHERE signed_transfer_ownership_scope_log_entry.scope = $1 AND signed_transfer_ownership_scope_log_entry.idx = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "consent_kind: Pg<SignatureKind>",
+        "type_info": {
+          "Custom": {
+            "name": "signature_kind",
+            "kind": {
+              "Enum": [
+                "ssh_ed25519"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "signed_transfer_ownership_scope_log_entry",
+            "name": "consent_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "consent",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "signed_transfer_ownership_scope_log_entry",
+            "name": "consent"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "nonce",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "signed_transfer_ownership_scope_log_entry",
+            "name": "nonce"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "algorithm: Pg<PublicKeyAlgorithm>",
+        "type_info": {
+          "Custom": {
+            "name": "public_key_algorithm",
+            "kind": {
+              "Enum": [
+                "ed25519"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "public_key",
+            "name": "algorithm"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "data",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "public_key",
+            "name": "data"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ac96d32409a0ce5df71eb8dc66c58d16666a531bea203e7de5609ae41a9a4fa3"
+}

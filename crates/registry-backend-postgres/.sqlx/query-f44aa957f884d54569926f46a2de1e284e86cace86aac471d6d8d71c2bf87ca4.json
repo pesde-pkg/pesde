@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nINSERT INTO deprecations_internal_node_key (node_blake3, idx, scope, package_idx)\nSELECT $1::BYTEA, (key.ord - 1)::SMALLINT, $2::BIGINT, key.package_idx\nFROM UNNEST($3::BIGINT[]) WITH ORDINALITY AS key (package_idx, ord)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f44aa957f884d54569926f46a2de1e284e86cace86aac471d6d8d71c2bf87ca4"
+}

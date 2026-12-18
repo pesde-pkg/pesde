@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO signed_publish_version_scope_log_entry (scope, idx) VALUES ($1, $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "80c2bd2fa26a449c3834db34a2f559ddb0662536c2084ea44bbfe5363cd9f074"
+}

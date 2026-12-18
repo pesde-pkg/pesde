@@ -3,7 +3,7 @@ use std::sync::Arc;
 use pesde_registry_core::db::Backend;
 use pesde_registry_core::db::ScopeWriteTransaction;
 
-#[cfg(not(any(feature = "mysql")))]
+#[cfg(not(any(feature = "postgres")))]
 compile_error!("no db backends enabled");
 
 pub async fn connect(url: &str) -> anyhow::Result<Arc<dyn Backend>> {
@@ -13,9 +13,9 @@ pub async fn connect(url: &str) -> anyhow::Result<Arc<dyn Backend>> {
 		.to_ascii_lowercase();
 	let scheme = scheme.as_str();
 
-	#[cfg(feature = "mysql")]
-	if pesde_registry_backend_mysql::URL_SCHEMES.contains(&scheme) {
-		return pesde_registry_backend_mysql::connect(url).await;
+	#[cfg(feature = "postgres")]
+	if pesde_registry_backend_postgres::URL_SCHEMES.contains(&scheme) {
+		return pesde_registry_backend_postgres::connect(url).await;
 	}
 
 	anyhow::bail!("unsupported database protocol `{scheme}`")

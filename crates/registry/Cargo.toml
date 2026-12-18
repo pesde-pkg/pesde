@@ -8,8 +8,8 @@ publish = false
 workspace = true
 
 [features]
-default = ["mysql"]
-mysql = ["dep:pesde-registry-backend-mysql"]
+default = ["postgres"]
+postgres = ["dep:pesde-registry-backend-postgres"]
 
 [dependencies]
 thiserror = { workspace = true }
@@ -43,4 +43,4 @@ constant_time_eq = "0.6.1"
 pesde = { path = "../pesde", default-features = false }
 pesde-registry-core = { path = "../registry-core" }
 
-pesde-registry-backend-mysql = { path = "../registry-backend-mysql", optional = true }
+pesde-registry-backend-postgres = { path = "../registry-backend-postgres", optional = true }

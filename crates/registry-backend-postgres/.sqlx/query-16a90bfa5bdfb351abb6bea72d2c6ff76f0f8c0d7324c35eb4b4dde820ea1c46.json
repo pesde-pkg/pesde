@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT scope_log_entry.idx + 1 AS \"size!\"\nFROM scope_log_entry\nINNER JOIN global_log_scope_genesis_entry ON global_log_scope_genesis_entry.idx=scope_log_entry.scope\nWHERE global_log_scope_genesis_entry.name_blake3 = $1\nORDER BY scope_log_entry.idx DESC\nLIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "size!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "16a90bfa5bdfb351abb6bea72d2c6ff76f0f8c0d7324c35eb4b4dde820ea1c46"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT child_blake3 AS \"child_blake3: Pg<CurrentHash>\"\nFROM deprecations_internal_node_child\nWHERE node_blake3 = $1\nORDER BY idx",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "child_blake3: Pg<CurrentHash>",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "deprecations_internal_node_child",
+            "name": "child_blake3"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bb30ede0b5328ea7a74f9135017b30fff92189b34379e6e36142bd93c6531ab2"
+}
