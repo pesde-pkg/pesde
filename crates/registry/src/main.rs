@@ -71,8 +71,12 @@ async fn main() -> std::io::Result<()> {
 
 	let api_config = ApiConfig {
 		max_api_version: api::MAX,
-		allowed_public_key_algorithms: [PublicKeyAlgorithm::Ed25519].into(),
-		allowed_signatures: [SignatureKind::SshEd25519].into(),
+		allowed_public_key_algorithms: [
+			PublicKeyAlgorithm::MlDsa87P384,
+			PublicKeyAlgorithm::MlDsa44Ed25519,
+		]
+		.into(),
+		allowed_signatures: [SignatureKind::Ssh].into(),
 	};
 	let api_config = web::Data::new(api_config);
 
