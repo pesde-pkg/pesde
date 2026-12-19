@@ -20,7 +20,7 @@
             "name": "signature_kind",
             "kind": {
               "Enum": [
-                "ssh_ed25519"
+                "ssh"
               ]
             }
           }

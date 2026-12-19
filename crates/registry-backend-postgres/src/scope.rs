@@ -232,8 +232,7 @@ WHERE signed_add_member_scope_log_entry.scope = $1 AND signed_add_member_scope_l
 					.await?;
 
 					let member = UnvalidatedSigned {
-						sig: Signature::new(r.consent_kind.0, r.consent)
-							.context("corrupt signature")?,
+						sig: Signature::new(r.consent_kind.0, r.consent),
 						body: UnvalidatedConsent {
 							nonce: r.nonce.try_into().ok().context("corrupt nonce")?,
 							consenter: PublicKey::new(r.algorithm.0, r.data)
@@ -289,8 +288,7 @@ WHERE signed_rotate_key_scope_log_entry.scope = $1 AND signed_rotate_key_scope_l
 					.await?;
 
 					let new_key = UnvalidatedSigned {
-						sig: Signature::new(r.consent_kind.0, r.consent)
-							.context("corrupt signature")?,
+						sig: Signature::new(r.consent_kind.0, r.consent),
 						body: UnvalidatedConsent {
 							nonce: r.nonce.try_into().ok().context("corrupt nonce")?,
 							consenter: PublicKey::new(r.algorithm.0, r.data)
@@ -347,8 +345,7 @@ WHERE signed_transfer_ownership_scope_log_entry.scope = $1 AND signed_transfer_o
 					.await?;
 
 					let new_owner = UnvalidatedSigned {
-						sig: Signature::new(r.consent_kind.0, r.consent)
-							.context("corrupt signature")?,
+						sig: Signature::new(r.consent_kind.0, r.consent),
 						body: UnvalidatedConsent {
 							nonce: r.nonce.try_into().ok().context("corrupt nonce")?,
 							consenter: PublicKey::new(r.algorithm.0, r.data)
@@ -443,8 +440,7 @@ WHERE signed_set_deprecation_scope_log_entry.scope = $1 AND signed_set_deprecati
 			};
 
 			Signed::new(UnvalidatedSigned {
-				sig: Signature::new(signed_record.sig_kind.0, signed_record.sig)
-					.context("corrupt signature")?,
+				sig: Signature::new(signed_record.sig_kind.0, signed_record.sig),
 				body,
 			})?
 		}),

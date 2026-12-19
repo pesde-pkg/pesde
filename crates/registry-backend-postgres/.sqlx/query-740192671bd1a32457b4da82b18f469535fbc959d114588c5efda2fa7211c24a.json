@@ -15,7 +15,8 @@
                   "name": "public_key_algorithm",
                   "kind": {
                     "Enum": [
-                      "ed25519"
+                      "mldsa87_p384",
+                      "mldsa44_ed25519"
                     ]
                   }
                 }

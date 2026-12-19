@@ -48,7 +48,6 @@ bin = [
     "dep:croshet",
     "dep:toml_edit",
     "dep:inquire",
-    "dep:ssh-encoding",
     "dep:bytes",
 
     "dep:windows",
@@ -76,10 +75,11 @@ fast32 = { version = "1.0.3", default-features = false }
 
 blake3 = { version = "1.8.7", default-features = false, features = ["std"] }
 
-signature = { version = "2.2.0", default-features = false, features = ["std"] }
-ssh-key = { version = "0.6.7", default-features = false, features = [
+signature = { version = "3.0.0", default-features = false }
+ssh-key = { version = "0.7.0", default-features = false, features = [
     "std",
-    "ed25519",
+    "mldsa87-p384",
+    "mldsa44-ed25519",
 ] }
 
 semver = { version = "1.0.28", default-features = false, features = [
@@ -163,9 +163,6 @@ toml_edit = { version = "0.25.19", default-features = false, optional = true, fe
 ] }
 inquire = { version = "0.9.4", default-features = false, optional = true, features = [
     "console",
-] }
-ssh-encoding = { version = "0.2.0", default-features = false, optional = true, features = [
-    "std",
 ] }
 bytes = { version = "1.12.1", default-features = false, optional = true, features = [
     "std",

@@ -1,6 +1,7 @@
 //! Signatures and public keys
 
 use std::fmt::Display;
+use std::io::Read as _;
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -12,17 +13,22 @@ use crate::__private::ser_display_deser_fromstr;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum PublicKeyAlgorithm {
-	/// Ed25519
-	Ed25519,
+	/// ML-DSA-87/P-384 hybrid.
+	MlDsa87P384,
+	/// ML-DSA-44/Ed25519 hybrid. While the NSA stopped recommending curves below P-384, the PQ part is why this algorithm is
+	/// allowed in this project at all. The other part of the reason is the fact it's much more widely supported than the
+	/// ML-DSA-87/P-384 hybrid, which should be preferred if supported.
+	MlDsa44Ed25519,
 }
 ser_display_deser_fromstr!(PublicKeyAlgorithm);
 
 impl PublicKeyAlgorithm {
 	/// Returns the size of the key data in bytes.
 	#[must_use]
-	pub fn size(self) -> usize {
+	const fn size(self) -> usize {
 		match self {
-			PublicKeyAlgorithm::Ed25519 => 32,
+			Self::MlDsa87P384 => ssh_key::public::MlDsa87P384PublicKey::BYTE_SIZE,
+			Self::MlDsa44Ed25519 => ssh_key::public::MlDsa44Ed25519PublicKey::BYTE_SIZE,
 		}
 	}
 }
@@ -30,7 +36,8 @@ impl PublicKeyAlgorithm {
 impl Display for PublicKeyAlgorithm {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		match self {
-			PublicKeyAlgorithm::Ed25519 => write!(f, "ed25519"),
+			Self::MlDsa87P384 => write!(f, "mldsa87_p384"),
+			Self::MlDsa44Ed25519 => write!(f, "mldsa44_ed25519"),
 		}
 	}
 }
@@ -40,7 +47,8 @@ impl FromStr for PublicKeyAlgorithm {
 
 	fn from_str(s: &str) -> Result<Self, Self::Err> {
 		match s {
-			"ed25519" => Ok(Self::Ed25519),
+			"mldsa87_p384" => Ok(Self::MlDsa87P384),
+			"mldsa44_ed25519" => Ok(Self::MlDsa44Ed25519),
 			_ => Err(PublicKeyAlgorithmParseError::UnknownKeyKind(s.into())),
 		}
 	}
@@ -108,29 +116,18 @@ impl PublicKey {
 }
 
 /// A signature kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SignatureKind {
-	/// An Ed25519 signature over the SSHSIG bytes of the message, using the namespace [Signature::SSH_NAMESPACE] and SHA512 as the hash algorithm.
-	#[default]
-	SshEd25519,
+	/// A signature over the SSHSIG of the message, using the namespace [Signature::SSH_NAMESPACE] and SHA512 as the hash algorithm.
+	Ssh,
 }
 ser_display_deser_fromstr!(SignatureKind);
-
-impl SignatureKind {
-	/// Returns the size of the signature data in bytes
-	#[must_use]
-	pub fn size(self) -> usize {
-		match self {
-			SignatureKind::SshEd25519 => 64,
-		}
-	}
-}
 
 impl Display for SignatureKind {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		match self {
-			SignatureKind::SshEd25519 => write!(f, "ssh_ed25519"),
+			Self::Ssh => write!(f, "ssh"),
 		}
 	}
 }
@@ -140,7 +137,7 @@ impl FromStr for SignatureKind {
 
 	fn from_str(s: &str) -> Result<Self, Self::Err> {
 		match s {
-			"ssh_ed25519" => Ok(Self::SshEd25519),
+			"ssh" => Ok(Self::Ssh),
 			_ => Err(SignatureKindParseError::UnknownSignatureKind(s.into())),
 		}
 	}
@@ -174,11 +171,9 @@ impl FromStr for Signature {
 			.ok_or(SignatureParseError::InvalidFormat)?;
 
 		let kind: SignatureKind = kind.parse()?;
-		let mut data = Vec::new();
-		data.reserve_exact(kind.size());
-		fast32::base64::RFC4648_NOPAD.decode_into(signature.as_bytes(), &mut data)?;
+		let data = fast32::base64::RFC4648_NOPAD.decode(signature.as_bytes())?;
 
-		Self::new(kind, data).ok_or(SignatureParseError::InvalidFormat)
+		Ok(Self::new(kind, data))
 	}
 }
 
@@ -188,13 +183,11 @@ impl Signature {
 
 	/// Constructs a new signature
 	#[must_use]
-	pub fn new(kind: SignatureKind, data: impl Into<Arc<[u8]>>) -> Option<Self> {
-		let data = data.into();
-		if data.len() != kind.size() {
-			return None;
+	pub fn new(kind: SignatureKind, data: impl Into<Arc<[u8]>>) -> Self {
+		Self {
+			kind,
+			data: data.into(),
 		}
-
-		Some(Self { kind, data })
 	}
 
 	/// Returns the kind of signature
@@ -213,20 +206,16 @@ impl Signature {
 	/// Information about the validity of data (e.g. formats) is not important to this crate, so they are silently ignored by returning false on invalid data
 	#[must_use]
 	pub fn verify(&self, public_key: &PublicKey, msg: &[u8]) -> bool {
-		match (self.kind, public_key.algorithm()) {
-			(SignatureKind::SshEd25519, PublicKeyAlgorithm::Ed25519) => {
+		match self.kind {
+			SignatureKind::Ssh => {
+				use __private::PublicKeyExt as _;
 				use signature::Verifier as _;
 
-				let Ok(key_data) = public_key
-					.data()
-					.try_into()
-					.map(ssh_key::public::KeyData::Ed25519)
-				else {
+				let Some(key_data) = public_key.as_key_data() else {
 					return false;
 				};
 
-				let Ok(signature) =
-					ssh_key::Signature::new(ssh_key::Algorithm::Ed25519, &*self.data)
+				let Ok(signature) = ssh_key::Signature::new(key_data.algorithm(), &*self.data)
 				else {
 					return false;
 				};
@@ -241,8 +230,6 @@ impl Signature {
 
 				key_data.verify(&signed_data, &signature).is_ok()
 			}
-			#[expect(unreachable_patterns)]
-			_ => false,
 		}
 	}
 }
@@ -301,4 +288,68 @@ pub enum SignatureParseError {
 	/// The signature is not valid base64.
 	#[error("invalid base64 in signature data")]
 	InvalidBase64(#[from] fast32::DecodeError),
+}
+
+#[doc(hidden)]
+pub mod __private {
+	use super::*;
+
+	pub trait PublicKeyExt {
+		fn as_key_data(&self) -> Option<ssh_key::public::KeyData>;
+	}
+
+	impl PublicKeyExt for PublicKey {
+		fn as_key_data(&self) -> Option<ssh_key::public::KeyData> {
+			use ssh_key::encoding::Decode as _;
+			use ssh_key::encoding::Encode as _;
+			use ssh_key::encoding::Reader;
+
+			// hack around the lack of a TryFrom constructor.
+			// remove when that is added and the dependency is updated.
+			#[derive(Clone)]
+			struct PrefixedSliceReader<'a> {
+				prefix: &'a [u8],
+				slice: &'a [u8],
+			}
+			impl Reader for PrefixedSliceReader<'_> {
+				fn read<'o>(
+					&mut self,
+					out: &'o mut [u8],
+				) -> Result<&'o [u8], ssh_key::encoding::Error> {
+					match ((&mut self.prefix).chain(&mut self.slice)).read_exact(out) {
+						Ok(()) => Ok(out),
+						Err(_) => Err(ssh_key::encoding::Error::Length),
+					}
+				}
+
+				fn remaining_len(&self) -> usize {
+					self.prefix.len() + self.slice.len()
+				}
+			}
+
+			match self.algorithm() {
+				PublicKeyAlgorithm::MlDsa87P384 => {
+					let Ok(prefix) = self.data().encoded_len().and_then(|l| l.encode_vec()) else {
+						return None;
+					};
+					let reader = PrefixedSliceReader {
+						prefix: &prefix,
+						slice: self.data(),
+					};
+					let Ok(mut reader) = reader.into_decoder() else {
+						return None;
+					};
+
+					ssh_key::public::MlDsa87P384PublicKey::decode(&mut reader)
+						.map(ssh_key::public::KeyData::MlDsa87P384)
+						.ok()
+				}
+				PublicKeyAlgorithm::MlDsa44Ed25519 => self
+					.data()
+					.try_into()
+					.map(ssh_key::public::KeyData::MlDsa44Ed25519)
+					.ok(),
+			}
+		}
+	}
 }

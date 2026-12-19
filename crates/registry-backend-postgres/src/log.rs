@@ -74,7 +74,7 @@ WHERE global_log_scope_genesis_entry.idx = $1"#,
 			.await?;
 
 			Signed::new(UnvalidatedSigned {
-				sig: Signature::new(r.sig_kind.0, r.sig).context("corrupt signature")?,
+				sig: Signature::new(r.sig_kind.0, r.sig),
 				body: ScopeGenesisPayload {
 					first_entry_hash: r.first_entry_hash.0,
 					owner: PublicKey::new(r.kind.0, r.data).context("corrupt owner key")?,

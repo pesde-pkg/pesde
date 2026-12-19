@@ -11,8 +11,8 @@ use pesde::registry::Signed;
 use pesde::registry::Tagged;
 use pesde::registry::UnvalidatedConsent;
 use pesde::registry::UnvalidatedSigned;
+use pesde::signature::__private::PublicKeyExt as _;
 use pesde::signature::PublicKey;
-use pesde::signature::PublicKeyAlgorithm;
 use pesde::signature::Signature;
 use pesde::signature::SignatureKind;
 use serde::Deserialize;
@@ -21,7 +21,6 @@ use tokio::io::AsyncReadExt as _;
 use tokio::io::AsyncWriteExt as _;
 
 use crate::cli::ui::CommandContext;
-use crate::cli::ui::public_key::PublicKeyExt as _;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -35,18 +34,14 @@ pub enum SignatureSource {
 
 impl SignatureSource {
 	pub async fn sign(self, key: &PublicKey, message: &[u8]) -> anyhow::Result<Signature> {
-		match self {
+		let sig = match self {
 			SignatureSource::SshAgent => {
-				use ssh_encoding::Decode as _;
-				use ssh_encoding::Encode as _;
+				use ssh_key::encoding::Decode as _;
+				use ssh_key::encoding::Encode as _;
+				use ssh_key::encoding::Reader as _;
 
-				let expected_signature_kind = match key.algorithm() {
-					PublicKeyAlgorithm::Ed25519 => SignatureKind::SshEd25519,
-					_ => anyhow::bail!("SSH agent signing is only supported for Ed25519 keys"),
-				};
-
-				let key = key
-					.as_ssh_key()
+				let key_data = key
+					.as_key_data()
 					.context("key type cannot be converted to SSH format")?;
 
 				let sign_data = ssh_key::SshSig::signed_data(
@@ -63,7 +58,7 @@ impl SignatureSource {
 				// SSH_AGENTC_SIGN_REQUEST
 				13u8.encode(&mut agent_message)?;
 				// key
-				key.key_data().encode_prefixed(&mut agent_message)?;
+				key_data.encode_prefixed(&mut agent_message)?;
 				// data
 				sign_data.encode(&mut agent_message)?;
 				// flags
@@ -133,23 +128,23 @@ impl SignatureSource {
 							.await
 							.context("failed to read signature from SSH agent")?;
 
-						let signature_blob = Vec::decode(&mut ssh_string.as_slice()).context(
-							"failed to decode SSH signature blob from SSH agent response",
-						)?;
+						let signature_blob = Vec::decode(
+							&mut (ssh_string.as_slice().into_decoder()?),
+						)
+						.context("failed to decode SSH signature blob from SSH agent response")?;
 
-						let signature = ssh_key::Signature::decode(&mut signature_blob.as_slice())
-							.context("failed to decode SSH signature from SSH agent")?;
+						let signature = ssh_key::Signature::decode(
+							&mut (signature_blob.as_slice().into_decoder()?),
+						)
+						.context("failed to decode SSH signature from SSH agent")?;
 
-						match (expected_signature_kind, signature.algorithm()) {
-							(SignatureKind::SshEd25519, ssh_key::Algorithm::Ed25519) => {}
-							_ => anyhow::bail!(
-								"SSH agent returned signature with unexpected algorithm: {}",
-								signature.algorithm()
-							),
-						}
+						anyhow::ensure!(
+							signature.algorithm() == key_data.algorithm(),
+							"SSH agent returned signature with unexpected algorithm: {}",
+							signature.algorithm()
+						);
 
-						Signature::new(expected_signature_kind, signature.as_bytes())
-							.context("failed to construct signature from SSH agent response")
+						Signature::new(SignatureKind::Ssh, signature.as_bytes())
 					}
 					// SSH_AGENT_FAILURE
 					5 => {
@@ -167,12 +162,11 @@ impl SignatureSource {
 					}
 				}
 			}
-		}
-		.and_then(|sig| {
-			sig.verify(key, message)
-				.then_some(sig)
-				.context("signature failed to verify")
-		})
+		};
+
+		sig.verify(key, message)
+			.then_some(sig)
+			.context("signature failed to verify")
 	}
 }
 

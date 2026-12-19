@@ -11,9 +11,9 @@ CREATE FUNCTION is_valid_digest(algorithm hash_algorithm, digest BYTEA) RETURNS 
 		FALSE
 	);
 
-CREATE TYPE public_key_algorithm AS ENUM ('ed25519');
+CREATE TYPE public_key_algorithm AS ENUM ('mldsa87_p384', 'mldsa44_ed25519');
 
-CREATE TYPE signature_kind AS ENUM ('ssh_ed25519');
+CREATE TYPE signature_kind AS ENUM ('ssh');
 
 CREATE TYPE version_yank_state AS ENUM ('yanked', 'admin_yanked');
 
