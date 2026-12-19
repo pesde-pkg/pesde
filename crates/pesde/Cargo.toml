@@ -1,6 +1,6 @@
 [package]
 name = "pesde"
-version = "0.8.0-beta.0"
+version = "0.8.0-alpha.0"
 edition = "2024"
 license = "MIT"
 authors = ["daimond113 <contact@daimond113.com>"]
@@ -37,13 +37,13 @@ bin = [
     "dep:async-compression",
     "dep:anyhow",
     "dep:sqlx",
+    "dep:bstr",
     "dep:clap",
     "dep:gix",
     "dep:percent-encoding",
     "dep:rand",
     "dep:indicatif",
     "dep:console",
-    "dep:bstr",
     "dep:directories",
     "dep:croshet",
     "dep:toml_edit",
@@ -73,7 +73,7 @@ cbor-core = { version = "0.10.1", default-features = false }
 
 fast32 = { version = "1.0.3", default-features = false }
 
-blake3 = { version = "1.8.7", default-features = false, features = ["std"] }
+blake3 = { version = "1.8.9", default-features = false, features = ["std"] }
 
 signature = { version = "3.0.0", default-features = false }
 ssh-key = { version = "0.7.0", default-features = false, features = [
@@ -93,12 +93,12 @@ merkle-bplustree = { version = "0.3.1", default-features = false, features = [
     "const",
 ] }
 
-jiff = { version = "0.2.43", default-features = false, features = [
+jiff = { version = "1.1.1", default-features = false, features = [
     "serde",
     "std",
 ] }
 
-url = { version = "2.5.8", default-features = false, features = ["std"] }
+url = { version = "2.5.9", default-features = false, features = ["std"] }
 
 wax = { version = "0.7.0", default-features = false }
 
@@ -111,14 +111,14 @@ tracing-subscriber = { workspace = true, optional = true }
 reqwest = { workspace = true, features = ["json"], optional = true }
 async_zip = { workspace = true, features = ["deflate"], optional = true }
 astral-tokio-tar = { version = "0.7.1", default-features = false, optional = true }
-async-compression = { workspace = true, features = [
+async-compression = { version = "0.4.54", features = [
     "tokio",
-    "zstd",
     "gzip",
 ], optional = true }
 anyhow = { workspace = true, optional = true }
 sqlx = { workspace = true, optional = true, features = ["sqlite"] }
-clap = { version = "4.6.7", default-features = false, features = [
+bstr = { workspace = true, optional = true }
+clap = { version = "4.6.10", default-features = false, features = [
     "std",
     "color",
     "error-context",
@@ -129,7 +129,7 @@ clap = { version = "4.6.7", default-features = false, features = [
 
     "deprecated",
 ], optional = true }
-gix = { version = "0.90.0", default-features = false, features = [
+gix = { version = "0.91.0", default-features = false, features = [
     "blocking-http-transport-reqwest-rust-tls",
     "credentials",
     "revision",
@@ -145,38 +145,32 @@ gix = { version = "0.90.0", default-features = false, features = [
 percent-encoding = { version = "2.3.2", default-features = false, features = [
     "alloc",
 ], optional = true }
-rand = { version = "0.10.3", default-features = false, optional = true, features = [
+rand = { version = "0.10.5", default-features = false, optional = true, features = [
     "thread_rng",
 ] }
 indicatif = { version = "0.18.6", default-features = false, optional = true }
-console = { version = "0.16.6", default-features = false, optional = true, features = [
-    "std",
-] }
-bstr = { version = "1.13.1", default-features = false, optional = true, features = [
+console = { version = "0.16.8", default-features = false, optional = true, features = [
     "std",
 ] }
 directories = { version = "6.0.0", default-features = false, optional = true }
 croshet = { version = "0.1.0", default-features = false, optional = true, features = [
     "shell",
 ] }
-toml_edit = { version = "0.25.19", default-features = false, optional = true, features = [
+toml_edit = { version = "0.25.22", default-features = false, optional = true, features = [
     "parse",
     "display",
 ] }
-inquire = { version = "0.9.4", default-features = false, optional = true, features = [
+inquire = { version = "0.9.5", default-features = false, optional = true, features = [
     "console",
 ] }
-bytes = { version = "1.12.1", default-features = false, optional = true, features = [
+bytes = { version = "1.12.2", default-features = false, optional = true, features = [
     "std",
 ] }
 
 [dev-dependencies]
-opendal-core = { version = "0.59.5", default-features = false, features = [
-    "executors-tokio",
-] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101.0", features = [
     "Win32_Storage",
     "Win32_Storage_FileSystem",
     "Win32_Security",

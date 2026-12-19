@@ -3,32 +3,32 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.dependencies]
-serde = { version = "1.0.229", features = ["derive", "rc"] }
-serde_json = "1.0.149"
+serde = { version = "1.0.230", features = ["derive", "rc"] }
+serde_json = "1.0.157"
 thiserror = "2.0.18"
-anyhow = "1.0.102"
+anyhow = "1.0.105"
 futures = { version = "0.3.32", features = ["alloc"] }
-tokio = { version = "1.50.0", features = ["macros"] }
+tokio = { version = "1.54.2", features = ["macros"] }
 tokio-util = { version = "0.7.18", features = ["io"] }
-tracing = { version = "0.1.44", features = ["attributes"] }
-tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+tracing = { version = "0.1.45", features = ["attributes"] }
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 reqwest = { version = "0.13.5", features = ["stream"] }
-toml = "1.2.1"
-async_zip = { package = "astral_async_zip", version = "0.0.22", default-features = false, features = [
+toml = "1.2.3"
+async_zip = { package = "astral_async_zip", version = "0.0.24", default-features = false, features = [
     "tokio",
     "zstd",
 ] }
-async-compression = { version = "0.4.41", features = ["tokio", "zstd"] }
 async-stream = "0.3.6"
 async-trait = "0.1.92"
-sqlx = { version = "0.9.0", default-features = false, features = [
+sqlx = { version = "0.9.1", default-features = false, features = [
     "runtime-tokio",
     "tls-rustls",
     "macros",
     "migrate",
 ] }
-itertools = "0.15.0"
+itertools = "0.16.0"
 paste = "1.0.15"
+bstr = { version = "1.14.0", default-features = false, features = ["std"] }
 
 [profile.release]
 opt-level = "s"

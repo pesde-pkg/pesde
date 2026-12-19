@@ -24,21 +24,19 @@ tracing-subscriber = { workspace = true }
 reqwest = { workspace = true }
 toml = { workspace = true }
 async_zip = { workspace = true }
-async-compression = { workspace = true }
 itertools = { workspace = true }
+bstr = { workspace = true }
 
 fs-err = { version = "3.3.2", features = ["tokio"] }
 
-bstr = { version = "1.13.1", default-features = false, features = ["std"] }
-
-actix-web = "4.19.0"
-actix-web-lab = { version = "0.29.5", default-features = false }
-actix-cors = "0.7.2"
+actix-web = "4.24.2"
+actix-web-lab = { version = "0.30.2", default-features = false }
+actix-cors = "0.7.4"
 tracing-actix-web = "0.7.26"
 
 dotenvy = "0.15.7"
-rusty-s3 = "0.11.0"
-constant_time_eq = "0.6.1"
+rusty-s3 = "0.12.0"
+constant_time_eq = "0.6.2"
 
 spdx = { version = "0.13.8", default-features = false, features = [
     "std",
