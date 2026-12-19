@@ -52,16 +52,4 @@ impl Env {
 			),
 		}
 	}
-
-	#[expect(dead_code)]
-	pub async fn parse<T>(&self) -> T
-	where
-		T: FromStr,
-		<T as FromStr>::Err: Display,
-	{
-		match self.get().await.parse() {
-			Ok(result) => result,
-			Err(e) => panic!("error parsing `{}`: {e}", self.name),
-		}
-	}
 }

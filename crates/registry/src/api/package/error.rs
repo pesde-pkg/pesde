@@ -1,6 +1,7 @@
 use actix_web::HttpResponse;
 use actix_web::ResponseError;
 use bstr::BStr;
+use pesde::Url;
 use pesde_registry_core::db::StoreError;
 
 use crate::shared::error::Category;
@@ -42,8 +43,17 @@ pub(super) enum Error {
 	#[error("the manifest file is not valid")]
 	InvalidManifest(#[from] toml::de::Error),
 
+	#[error("the license was not a valid SPDX expression")]
+	InvalidLicense(#[source] spdx::ParseError),
+
+	#[error("OSI approved licenses are required, but a specified one isn't")]
+	LicenseNotOsiApproved,
+
 	#[error("the manifest file has a state mismatch")]
 	ManifestStateMismatch,
+
+	#[error("the manifest references `{0}`, which is forbidden")]
+	ManifestExternalUrl(Url),
 
 	#[error("not authorized to perform this action in the scope")]
 	Unauthorized,
@@ -75,7 +85,10 @@ impl ResponseError for Error {
 			Error::Zip64NotAllowed => Category::BadRequest,
 			Error::InvalidPath(_) => Category::BadRequest,
 			Error::InvalidManifest(_) => Category::BadRequest,
+			Error::InvalidLicense(_) => Category::BadRequest,
+			Error::LicenseNotOsiApproved => Category::BadRequest,
 			Error::ManifestStateMismatch => Category::BadRequest,
+			Error::ManifestExternalUrl(_) => Category::BadRequest,
 			Error::Unauthorized => Category::Unauthorized,
 			Error::VersionAlreadyExists => Category::Conflict,
 			Error::ComputedRootDifferent => Category::BadRequest,

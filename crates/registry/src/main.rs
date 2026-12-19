@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+use std::str::FromStr as _;
+
 use actix_cors::Cors;
 use actix_web::App;
 use actix_web::HttpServer;
@@ -6,6 +9,7 @@ use actix_web::middleware::NormalizePath;
 use actix_web::middleware::TrailingSlash;
 use actix_web::middleware::from_fn;
 use actix_web::web;
+use pesde::Url;
 use pesde::registry::ApiConfig;
 use pesde::signature::PublicKeyAlgorithm;
 use pesde::signature::SignatureKind;
@@ -32,6 +36,9 @@ pub type Db = web::Data<dyn Backend>;
 
 pub struct AppState {
 	blob_storage: BlobStorage,
+	allowed_pesde_registries: Allowed,
+	allowed_wally_indices: Allowed,
+	only_osi_approved_licenses: bool,
 	access_token_hash: Option<TokenHash>,
 	read_requires_auth: bool,
 	max_archive_size: usize,
@@ -120,6 +127,12 @@ async fn main() -> std::io::Result<()> {
 
 			panic!("no blob storage backend configured; set BLOB_STORAGE_ROOT or S3_ENDPOINT");
 		},
+		allowed_pesde_registries: Allowed::from_env(Env::new("ALLOWED_PESDE_REGISTRIES")).await,
+		allowed_wally_indices: Allowed::from_env(Env::new("ALLOWED_WALLY_INDICES")).await,
+		only_osi_approved_licenses: Env::new("ONLY_OSI_APPROVED_LICENSES")
+			.try_get()
+			.await
+			.is_some_and(|s| !s.is_empty()),
 		access_token_hash: Env::new("ACCESS_TOKEN")
 			.try_get()
 			.await
@@ -152,4 +165,39 @@ async fn main() -> std::io::Result<()> {
 	.bind((address, port))?
 	.run()
 	.await
+}
+
+pub struct Allowed(Option<HashSet<Url>>);
+
+impl Allowed {
+	pub async fn from_env(env: Env) -> Self {
+		let Some(value) = env.try_get().await else {
+			return Self(None);
+		};
+
+		let inner = if value == "*" {
+			HashSet::new()
+		} else {
+			if value.is_empty() {
+				panic!("allowed urls must be a list of URLs separated by `;`, or exactly `*`");
+			}
+
+			value
+				.split(';')
+				.map(Url::from_str)
+				.collect::<Result<_, _>>()
+				.expect("parsing an allowed url failed")
+		};
+
+		Self(Some(inner))
+	}
+
+	#[must_use]
+	pub fn allows(&self, url: &Url) -> bool {
+		let Some(allowed) = self.0.as_ref() else {
+			return false;
+		};
+
+		allowed.is_empty() || allowed.contains(url)
+	}
 }

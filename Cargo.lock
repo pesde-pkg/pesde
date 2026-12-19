@@ -3919,6 +3919,7 @@ dependencies = [
  "rusty-s3",
  "serde",
  "serde_json",
+ "spdx",
  "thiserror",
  "tokio",
  "tokio-util",
@@ -4823,6 +4824,17 @@ name = "soft-canonicalize"
 version = "0.3.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e0af41a92791adea3f6c5b2fae9860c8d6c50f7a2730c072f428aa09a6fac92"
+
+[[package]]
+name = "spdx"
+version = "0.13.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "25ee68a0bcb4ca2153e4ddaafe134777134e46913edbb2707e139ab5225959f6"
+dependencies = [
+ "regex",
+ "smallvec",
+ "unicode-normalization",
+]
 
 [[package]]
 name = "spin"
@@ -6304,9 +6316,9 @@ dependencies = [
 
 [[package]]
 name = "zstd-sys"
-version = "2.1.3+zstd.1.5.7"
+version = "2.2.0+zstd.1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f729a06d0257428fd9d997ac8db7e1407bd0262ab016b085b36bc52957c0052d"
+checksum = "c3f4089cda6dda4dc43c43dd9f8964140064fd2f752f3da46c3a483c3c175160"
 dependencies = [
  "cc",
  "pkg-config",

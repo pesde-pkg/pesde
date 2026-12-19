@@ -27,6 +27,7 @@ use pesde::registry::UnvalidatedSigned;
 use pesde::registry::UserScopeOp;
 use pesde::registry::manifest::ExportPath;
 use pesde::registry::manifest::ManifestPackage;
+use pesde::registry::manifest::ResolvedDependencySpecifier;
 use pesde::registry::manifest::ResolvedManifest;
 use pesde_registry_core::db::Backend;
 use pesde_registry_core::db::CreatingScopeLockResult;
@@ -77,6 +78,7 @@ pub(super) async fn http_v2(
 		db.as_ref(),
 		&app_state.blob_storage,
 		&api_config,
+		&app_state,
 		body,
 		archive_bytes,
 	)
@@ -97,6 +99,7 @@ async fn handler(
 	db: &dyn Backend,
 	blob: &BlobStorage,
 	api_config: &ApiConfig,
+	app_state: &AppState,
 	body: PublishPackageBody,
 	archive: Bytes,
 ) -> Result<ScopeEntry, Error> {
@@ -184,14 +187,12 @@ async fn handler(
 					name,
 					version: _,
 					description: _,
-					// TODO: validate license as SPDX
-					license: _,
+					license,
 					repository: _,
 				},
 			exports: _,
 			config_luau: _,
-			// TODO: validate allowed foreign registries, indices, etc.
-			dependencies: _,
+			dependencies,
 		} = &manifest;
 
 		if ScopeId::from(name.scope()) != header.scope_id
@@ -199,6 +200,38 @@ async fn handler(
 			|| manifest.package.version != package_version.version
 		{
 			return Err(Error::ManifestStateMismatch);
+		}
+
+		if !license.is_empty() {
+			let expr = spdx::Expression::parse(license).map_err(Error::InvalidLicense)?;
+
+			if app_state.only_osi_approved_licenses
+				&& !expr.evaluate(|req| {
+					if let spdx::LicenseItem::Spdx { id, .. } = req.license {
+						return id.is_osi_approved();
+					}
+
+					false
+				}) {
+				return Err(Error::LicenseNotOsiApproved);
+			}
+		}
+
+		for (specifier, _) in dependencies.values() {
+			match specifier {
+				ResolvedDependencySpecifier::Pesde { registry, .. } => {
+					if let Some(registry) = registry
+						&& !app_state.allowed_pesde_registries.allows(registry)
+					{
+						return Err(Error::ManifestExternalUrl(registry.clone().into_inner()));
+					}
+				}
+				ResolvedDependencySpecifier::Wally { index, .. } => {
+					if !app_state.allowed_wally_indices.allows(index) {
+						return Err(Error::ManifestExternalUrl(index.clone().into_inner()));
+					}
+				}
+			}
 		}
 	}
 

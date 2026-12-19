@@ -40,6 +40,11 @@ dotenvy = "0.15.7"
 rusty-s3 = "0.11.0"
 constant_time_eq = "0.6.1"
 
+spdx = { version = "0.13.8", default-features = false, features = [
+    "std",
+    "unicode-normalization",
+] }
+
 pesde = { path = "../pesde", default-features = false }
 pesde-registry-core = { path = "../registry-core" }
 
