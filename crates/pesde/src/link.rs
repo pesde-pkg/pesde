@@ -24,6 +24,7 @@ use crate::Importer;
 use crate::Result;
 use crate::WorkspaceMember;
 use crate::legacy::TargetKind;
+use crate::patch::PatchSet;
 use crate::scripts::hooks::Hook as _;
 use crate::scripts::hooks::PostInstallHook;
 use crate::scripts::hooks::PostInstallOutput;
@@ -41,6 +42,7 @@ pub(crate) struct LinkVfs {
 	pub(crate) member: WorkspaceMember,
 	dependencies_dir: VfsPath,
 	manual: Arc<HashSet<PackageId>>,
+	patches: Arc<HashMap<PackageId, Arc<PatchSet>>>,
 }
 
 impl LinkVfs {
@@ -51,7 +53,13 @@ impl LinkVfs {
 				.join(&"pesde/dependencies".parse().unwrap()),
 			member,
 			manual,
+			patches: Arc::default(),
 		}
+	}
+
+	pub(crate) fn with_patches(mut self, patches: Arc<HashMap<PackageId, Arc<PatchSet>>>) -> Self {
+		self.patches = patches;
+		self
 	}
 
 	fn packages_dir(&self) -> VfsPath {
@@ -59,13 +67,18 @@ impl LinkVfs {
 	}
 
 	fn package_dir_name(&self, package: &PackageId) -> VfsPath {
-		let name = str_as_fs_safe(&package.to_string());
+		let mut name = str_as_fs_safe(&package.to_string());
+
+		if let Some(patches) = self.patches.get(package) {
+			name.push_str("_patched_");
+			name.push_str(&patches.hash().to_string()[..12]);
+		}
 
 		if self.manual.contains(package) {
-			format!("{name}_manual").parse().unwrap()
-		} else {
-			name.parse().unwrap()
+			name.push_str("_manual");
 		}
+
+		name.parse().unwrap()
 	}
 
 	fn package_dir(&self, package: &PackageId) -> VfsPath {

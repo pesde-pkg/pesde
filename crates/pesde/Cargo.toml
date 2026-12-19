@@ -102,6 +102,8 @@ url = { version = "2.5.8", default-features = false, features = ["std"] }
 
 wax = { version = "0.7.0", default-features = false }
 
+flickzeug = { version = "0.6.0", default-features = false }
+
 ouroboros = { version = "0.18.5", default-features = false, features = ["std"] }
 
 tokio-util = { workspace = true, features = ["compat"], optional = true }

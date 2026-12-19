@@ -14,6 +14,7 @@ pub mod hash;
 pub mod install;
 pub mod legacy;
 pub mod link;
+pub mod patch;
 pub mod registry;
 pub mod reporters;
 pub mod scripts;
@@ -58,6 +59,9 @@ pub enum ErrorKind {
 
 	#[error("resolve error")]
 	Resolve(#[from] resolver::ResolveError),
+
+	#[error("patch error")]
+	Patch(#[from] patch::PatchError),
 
 	#[error("source error")]
 	Source(#[source] crate::source::SourceError),

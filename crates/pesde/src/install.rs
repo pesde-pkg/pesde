@@ -9,9 +9,12 @@ use crate::link::LinkVfs;
 use crate::link::PackageLinkContext;
 use crate::link::PackageStructure;
 use crate::link::Shim;
+use crate::patch::PatchPackageTree;
+use crate::patch::load_patches;
 use crate::registry::manifest::DependencyType;
 use crate::reporters::DownloadProgressReporter;
 use crate::reporters::DownloadsReporter;
+use crate::reporters::PatchProgressReporter;
 use crate::reporters::PatchesReporter;
 use crate::scripts::hooks::Hook as _;
 use crate::scripts::hooks::Placement;
@@ -22,6 +25,7 @@ use crate::scripts::hooks::PreInstallInput;
 use crate::scripts::hooks::PreInstallOutput;
 use crate::scripts::hooks::PreInstallPackage;
 use crate::source::PackageId;
+use crate::tree::PackageTree;
 
 use futures::StreamExt as _;
 use futures::TryStreamExt as _;
@@ -145,6 +149,8 @@ impl Project {
 			install_dependencies_mode,
 			force,
 		} = options;
+
+		let patches = Arc::new(load_patches(self, resolution).await?);
 
 		if force {
 			tracing::debug!("force install enabled, resetting the installation state");
@@ -290,7 +296,8 @@ impl Project {
 
 				(
 					importer,
-					LinkVfs::new(self.member(importer.clone()), Arc::new(manual)),
+					LinkVfs::new(self.member(importer.clone()), Arc::new(manual))
+						.with_patches(patches.clone()),
 				)
 			})
 			.collect::<HashMap<_, _>>();
@@ -315,6 +322,8 @@ impl Project {
 				let structure = resolution.graph[&package_id].structure.clone();
 
 				let project = self.clone();
+
+				let patch_set = patches.get(&package_id).cloned();
 
 				async move {
 					let source = project
@@ -359,7 +368,7 @@ impl Project {
 					if !needing_install.is_empty() {
 						tracing::debug!("downloading");
 
-						let progress_reporter = reporter.map_or_else(
+						let progress_reporter = reporter.clone().map_or_else(
 							|| Arc::new(()) as Arc<dyn DownloadProgressReporter + 'static>,
 							|reporter| Arc::new(reporter.report_download(package_id.to_string())),
 						);
@@ -370,6 +379,25 @@ impl Project {
 							.map_err(Error::source)?;
 
 						tracing::debug!("downloaded");
+
+						let tree = match patch_set {
+							Some(patch_set) => {
+								let patch_reporter = reporter.map_or_else(
+									|| Arc::new(()) as Arc<dyn PatchProgressReporter + 'static>,
+									|reporter| {
+										Arc::new(reporter.report_patch(package_id.to_string()))
+									},
+								);
+
+								Box::new(PatchPackageTree::new(
+									tree,
+									project.workspace().vfs(),
+									patch_set,
+									patch_reporter,
+								)) as Box<dyn PackageTree>
+							}
+							None => tree,
+						};
 
 						{
 							let mut tasks = needing_install
@@ -399,7 +427,6 @@ impl Project {
 
 		tracing::debug!("installed all packages, proceeding to link");
 
-		// TODO: apply patches
 		// TODO: reconsider how packagestructure works/where it originates from.
 
 		// step 2. remove packages left over from the previous install

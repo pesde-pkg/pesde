@@ -24,6 +24,7 @@ use crate::registry::manifest::config_luau::LuauConfig;
 use crate::registry::manifest::wally_compat::WallyPackageNameFromStrError;
 use crate::semver;
 use serde::Deserialize;
+use serde::de::value::SeqAccessDeserializer;
 use serde::de::value::StrDeserializer;
 use thiserror::Error;
 
@@ -36,6 +37,7 @@ use crate::source::PesdeDependencySpecifier;
 use crate::source::WallyDependencySpecifier;
 use crate::source::WorkspaceDependencySpecifier;
 use crate::source::WorkspaceVersionSpecifier;
+use crate::vfs::VfsPath;
 use crate::vfs::glob::VfsGlobset;
 
 /// The `workspace` field of the manifest
@@ -44,8 +46,8 @@ use crate::vfs::glob::VfsGlobset;
 pub struct ManifestWorkspace {
 	/// A list of globs pointing to workspace members' directories
 	pub members: VfsGlobset,
-	// /// The patches to apply to packages
-	// pub patches: BTreeMap<PackageId, RelativePathBuf>,
+	/// The patches to apply to packages
+	pub patches: BTreeMap<PackageId, Box<[VfsPath]>>,
 	/// The overrides this workspace has
 	pub overrides: BTreeMap<PackageId, DependencySpecifier>,
 }
@@ -156,7 +158,8 @@ pub fn parse_manifest(
 	#[serde(default)]
 	struct UserManifestWorkspace {
 		members: VfsGlobset,
-		// patches: BTreeMap<PackageId, RelativePathBuf>,
+		#[serde(deserialize_with = "deserialize_patches")]
+		patches: BTreeMap<PackageId, Box<[VfsPath]>>,
 		overrides: BTreeMap<PackageId, OverrideSpecifier>,
 	}
 
@@ -165,6 +168,82 @@ pub fn parse_manifest(
 	enum OverrideSpecifier {
 		Alias(Alias),
 		Specifier(DependencySpecifier),
+	}
+
+	fn deserialize_patches<'de, D>(
+		deserializer: D,
+	) -> Result<BTreeMap<PackageId, Box<[VfsPath]>>, D::Error>
+	where
+		D: serde::Deserializer<'de>,
+	{
+		struct PathsVisitor;
+		impl<'de> serde::de::Visitor<'de> for PathsVisitor {
+			type Value = Box<[VfsPath]>;
+
+			fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+				write!(formatter, "a string or an array of paths")
+			}
+
+			fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
+			where
+				E: serde::de::Error,
+			{
+				let path = v.parse().map_err(serde::de::Error::custom)?;
+				Ok([path].into())
+			}
+
+			fn visit_seq<A>(self, seq: A) -> Result<Self::Value, A::Error>
+			where
+				A: serde::de::SeqAccess<'de>,
+			{
+				Self::Value::deserialize(SeqAccessDeserializer::new(seq))
+					.map_err(serde::de::Error::custom)
+			}
+		}
+
+		struct Paths(Box<[VfsPath]>);
+		impl<'de> serde::de::Deserialize<'de> for Paths {
+			fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+			where
+				D: serde::Deserializer<'de>,
+			{
+				deserializer.deserialize_any(PathsVisitor).map(Self)
+			}
+		}
+
+		struct Visitor;
+		impl<'de> serde::de::Visitor<'de> for Visitor {
+			type Value = BTreeMap<PackageId, Box<[VfsPath]>>;
+
+			fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+				write!(formatter, "a map of patches")
+			}
+
+			fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+			where
+				A: serde::de::MapAccess<'de>,
+			{
+				let mut result = BTreeMap::new();
+
+				while let Some((key, value)) = map.next_entry::<PackageId, Paths>()? {
+					match result.entry(key) {
+						std::collections::btree_map::Entry::Vacant(entry) => {
+							entry.insert(value.0);
+						}
+						std::collections::btree_map::Entry::Occupied(entry) => {
+							return Err(serde::de::Error::custom(format!(
+								"duplicate patch for package `{}`",
+								entry.key()
+							)));
+						}
+					}
+				}
+
+				Ok(result)
+			}
+		}
+
+		deserializer.deserialize_map(Visitor)
 	}
 
 	fn default_sources() -> BTreeMap<Box<str>, SourceSpecifier> {
@@ -288,6 +367,7 @@ pub fn parse_manifest(
 
 	let mut workspace = ManifestWorkspace {
 		members: user_manifest.workspace.members,
+		patches: user_manifest.workspace.patches,
 		overrides: BTreeMap::new(),
 	};
 
@@ -563,6 +643,7 @@ impl Manifest {
 			package: resolved.package,
 			workspace: ManifestWorkspace {
 				members: Default::default(),
+				patches: Default::default(),
 				overrides: Default::default(),
 			},
 			publish: false,

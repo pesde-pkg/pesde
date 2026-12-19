@@ -62,6 +62,10 @@ impl DirectoryTree {
 	pub(crate) fn new(vfs: Arc<dyn Vfs>, dir: VfsPath) -> Self {
 		Self { vfs, dir }
 	}
+
+	pub(crate) fn dir(&self) -> &VfsPath {
+		&self.dir
+	}
 }
 
 #[async_trait]
