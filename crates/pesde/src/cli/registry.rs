@@ -27,6 +27,7 @@ use serde::de::DeserializeOwned;
 use tokio::io::AsyncBufReadExt as _;
 use tokio::io::BufReader;
 use tokio::sync::Semaphore;
+use tokio::sync::SemaphorePermit;
 use tokio_util::io::StreamReader;
 
 use crate::cli::reporters::response_to_async_buf_read;
@@ -103,26 +104,37 @@ impl RegistryClient {
 		request
 	}
 
-	async fn fetch_no_error(&self, request: RequestBuilder) -> anyhow::Result<Response> {
-		let _permit = self.network_concurrency.acquire().await;
-
-		request
+	async fn fetch_no_error(
+		&self,
+		request: RequestBuilder,
+	) -> anyhow::Result<(SemaphorePermit<'_>, Response)> {
+		let permit = self.network_concurrency.acquire().await?;
+		let response = request
 			.send()
 			.await
-			.context("failed to send request to registry")
+			.context("failed to send request to registry")?;
+
+		Ok((permit, response))
 	}
 
-	async fn fetch(&self, request: RequestBuilder) -> anyhow::Result<Response> {
-		error_for_status_with_body(self.fetch_no_error(request).await?)
+	async fn fetch(
+		&self,
+		request: RequestBuilder,
+	) -> anyhow::Result<(SemaphorePermit<'_>, Response)> {
+		let (permit, response) = self.fetch_no_error(request).await?;
+		let response = error_for_status_with_body(response)
 			.await
-			.context("registry returned an error response")
+			.context("registry returned an error response")?;
+
+		Ok((permit, response))
 	}
 
 	pub async fn scope_head(
 		&self,
 		scope_id: &ScopeId,
 	) -> anyhow::Result<Option<LogHeadResponse<ScopeEntryPayload>>> {
-		let response = self
+		// TODO: check transparency log consistency & inclusion proofs
+		let (_permit, response) = self
 			.fetch_no_error(self.request(
 				Method::GET,
 				format!(
@@ -150,8 +162,11 @@ impl RegistryClient {
 		&self,
 		payload: &ScopeEntryPayload,
 	) -> anyhow::Result<Entry<ScopeEntryPayload>> {
-		self.fetch(self.request(Method::POST, "scope/log/entry").json(payload))
-			.await?
+		let (_permit, response) = self
+			.fetch(self.request(Method::POST, "scope/log/entry").json(payload))
+			.await?;
+
+		response
 			.json()
 			.await
 			.context("failed to parse response from registry")
@@ -161,8 +176,11 @@ impl RegistryClient {
 		&self,
 		payload: Vec<u8>,
 	) -> anyhow::Result<Entry<ScopeEntryPayload>> {
-		self.fetch(self.request(Method::POST, "package/publish").body(payload))
-			.await?
+		let (_permit, response) = self
+			.fetch(self.request(Method::POST, "package/publish").body(payload))
+			.await?;
+
+		response
 			.json()
 			.await
 			.context("failed to parse response from registry")
@@ -178,7 +196,7 @@ impl RegistryClient {
 		T::Value: Debug + DeserializeOwned,
 		T::Hasher: Hasher<T::Key, T::Value, Output = CurrentHash>,
 	{
-		let response: TreeEntryEndpointResponse<T> = self
+		let (_permit, response) = self
 			.fetch(self.request(
 				Method::GET,
 				format!(
@@ -188,7 +206,8 @@ impl RegistryClient {
 					url_component_encode(&key.to_string()),
 				),
 			))
-			.await?
+			.await?;
+		let response: TreeEntryEndpointResponse<T> = response
 			.json()
 			.await
 			.context("failed to parse response from registry")?;
@@ -222,16 +241,21 @@ impl RegistryClient {
 	{
 		let root = *root;
 
-		let response = self
-			.fetch(self.request(
+		let permit = self.network_concurrency.clone().acquire_owned().await?;
+		let response = error_for_status_with_body(
+			self.request(
 				Method::GET,
 				format!(
 					"tree/{}/{}/entries",
 					T::NAME,
 					url_component_encode(&root.root_hash().to_string()),
 				),
-			))
-			.await?;
+			)
+			.send()
+			.await?,
+		)
+		.await
+		.context("registry returned an error response")?;
 
 		let stream = try_stream! {
 			let reader = StreamReader::new(response.bytes_stream().map_err(std::io::Error::other));
@@ -259,6 +283,8 @@ impl RegistryClient {
 			if verifier.finish(root.root_hash()).is_err() {
 				Err(anyhow::anyhow!("failed to verify the {} tree proof", T::NAME))?;
 			}
+
+			drop(permit);
 		};
 
 		Ok(stream.boxed())
@@ -287,23 +313,27 @@ impl RegistryClient {
 			}
 		});
 
-		let results = self
-			.fetch(
-				self.request(
-					Method::QUERY,
-					format!(
-						"tree/{}/{}/transition",
-						T::NAME,
-						url_component_encode(&root.root_hash().to_string()),
-					),
+		let results = {
+			let (_permit, response) = self
+				.fetch(
+					self.request(
+						Method::QUERY,
+						format!(
+							"tree/{}/{}/transition",
+							T::NAME,
+							url_component_encode(&root.root_hash().to_string()),
+						),
+					)
+					.json(&operations[..]),
 				)
-				.json(&operations[..]),
-			)
-			.await?
-			.json::<BoundedSlice<TreeTransitionResult<T>, N>>()
-			.await
-			.context("failed to parse response from registry")?
-			.into_inner();
+				.await?;
+
+			response
+				.json::<BoundedSlice<TreeTransitionResult<T>, N>>()
+				.await
+				.context("failed to parse response from registry")?
+				.into_inner()
+		};
 		anyhow::ensure!(
 			results.len() == N,
 			"registry returned an unexpected amount of results"
@@ -385,7 +415,7 @@ impl RegistryClient {
 		hash: &Hash,
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
 	) -> anyhow::Result<bytes::Bytes> {
-		let response = self
+		let (_permit, response) = self
 			.fetch(self.request(
 				Method::GET,
 				format!(

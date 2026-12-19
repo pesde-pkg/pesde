@@ -76,7 +76,10 @@ impl IndexLegacyPesdePackageSource {
 			.join(str_as_fs_safe(url.as_str()))
 			.into_boxed_path();
 
-		refresh_git_repo(path.clone().into_path_buf(), url.clone()).await?;
+		{
+			let _permit = network.network_concurrency.acquire().await?;
+			refresh_git_repo(path.clone().into_path_buf(), url.clone()).await?;
+		}
 
 		spawn_blocking(move || {
 			let repo = gix::open(path.clone())?;

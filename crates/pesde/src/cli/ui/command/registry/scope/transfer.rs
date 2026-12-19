@@ -49,7 +49,6 @@ impl TransferCommand {
 
 		let client = ctx.client();
 
-		// TODO: check transparency log consistency & inclusion proofs
 		let tip_entry = client
 			.scope_head(&scope_id)
 			.await?

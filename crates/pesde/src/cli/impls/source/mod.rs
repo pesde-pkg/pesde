@@ -89,6 +89,7 @@ impl SourceProvider for CliSourceProvider {
 						Arc::new(source)
 					}
 					SourceId::Git(url) => {
+						let _permit = self.registries.network_concurrency.acquire().await?;
 						let source =
 							gix_git::GixGitPackageSource::new(url.clone(), self.store.clone())
 								.await?;
@@ -97,8 +98,6 @@ impl SourceProvider for CliSourceProvider {
 					}
 					SourceId::Workspace => {
 						let source = WorkspacePackageSource::new(self.workspace.clone());
-
-						// no SQLite caching: very hot data
 
 						Arc::new(source)
 					}
