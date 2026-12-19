@@ -6,7 +6,6 @@ use async_trait::async_trait;
 use futures::AsyncWriteExt as _;
 use futures::StreamExt as _;
 use futures::stream;
-use gix::remote::Direction;
 use pesde::__private::str_as_fs_safe;
 use pesde::Url;
 use pesde::reporters::DownloadProgressReporter;
@@ -24,21 +23,16 @@ use tokio::task::spawn_blocking;
 use tracing::instrument;
 
 use crate::cli::dirs::cache_dir;
+use crate::cli::dirs::cache_dir_tmp;
 use crate::cli::impls::local_package::LocalPackage;
+use crate::cli::impls::source::git_index::RefreshOptions;
+use crate::cli::impls::source::git_index::refresh_git_repo;
 use crate::cli::impls::store::CasPackageStorer;
 use crate::cli::impls::store::FsStore;
-use crate::cli::impls::vfs::FsVfs;
-
-const REFSPECS: &[&str] = &[
-	"+HEAD:refs/pesde/head",
-	"+refs/heads/*:refs/heads/*",
-	"+refs/tags/*:refs/tags/*",
-];
 
 pub struct GixGitPackageSource {
 	repo_url: Url,
 	path: Box<Path>,
-	vfs: Arc<FsVfs>,
 	store: Arc<FsStore>,
 }
 
@@ -49,89 +43,23 @@ struct Checkout {
 
 impl GixGitPackageSource {
 	pub async fn new(repo_url: Url, store: Arc<FsStore>) -> anyhow::Result<Self> {
-		let cache_dir = cache_dir()?;
-		let path = cache_dir
+		let path = cache_dir()?
 			.join("git_repos")
 			.join("git_full")
 			.join(str_as_fs_safe(repo_url.as_str()))
 			.into_boxed_path();
 
-		let vfs = Arc::new(FsVfs::new(cache_dir).await?);
-
-		let context = path.to_path_buf();
-
-		if tokio::fs::try_exists(&path)
-			.await
-			.with_context(|| format!("error checking if path exists: {}", path.display()))?
-		{
-			let path = path.clone().to_path_buf();
-
-			spawn_blocking(move || {
-				let repo = gix::open_opts(&path, gix::open::Options::isolated())?;
-				let remote = repo
-					.find_default_remote(Direction::Fetch)
-					.context("no default remote found in repository")??;
-
-				remote
-					.connect(Direction::Fetch)
-					.context("error connecting to remote repository")?
-					.prepare_fetch(gix::progress::Discard, Default::default())
-					.context("error preparing fetch from remote repository")?
-					.receive(gix::progress::Discard, &false.into())
-					.context("error reading from remote repository")?;
-
-				anyhow::Ok(())
-			})
-			.await
-			.unwrap()
-			.with_context(|| {
-				format!(
-					"error refreshing git repository of {} at path: {}",
-					repo_url,
-					context.display()
-				)
-			})?;
-		} else {
-			let url = gix::Url::try_from(repo_url.as_str()).context("error parsing git url")?;
-
-			tokio::fs::create_dir_all(&path)
-				.await
-				.with_context(|| format!("error creating directory {}", path.display()))?;
-
-			let path = path.clone().to_path_buf();
-
-			spawn_blocking(move || {
-				gix::clone::PrepareFetch::new(
-					url,
-					path,
-					gix::create::Kind::Bare,
-					gix::create::Options::default(),
-					gix::open::Options::isolated(),
-				)
-				.context("error preparing clone of git repository")?
-				.configure_remote(|mut remote| {
-					remote.replace_refspecs(REFSPECS, Direction::Fetch)?;
-					Ok(remote)
-				})
-				.fetch_only(gix::progress::Discard, &false.into())
-				.context("error fetching git repository")
-				.map(|_| ())
-			})
-			.await
-			.unwrap()
-			.with_context(|| {
-				format!(
-					"error cloning git repository of {} at path: {}",
-					repo_url,
-					context.display()
-				)
-			})?;
-		}
+		refresh_git_repo(
+			path.clone().into(),
+			cache_dir_tmp()?,
+			repo_url.clone(),
+			RefreshOptions::FULL,
+		)
+		.await?;
 
 		Ok(Self {
 			repo_url,
 			path,
-			vfs,
 			store,
 		})
 	}
@@ -144,7 +72,9 @@ impl GixGitPackageSource {
 		let commit = gix::ObjectId::from_hex(revision.as_bytes())
 			.with_context(|| format!("invalid commit id `{revision}` in package id"))?;
 
-		let checkout_dir = self.vfs.unique_tmp_path();
+		let checkout_dir = cache_dir_tmp()?
+			.join(format!("checkout-{}", rand::random::<u64>()))
+			.into_boxed_path();
 		tokio::fs::create_dir_all(&checkout_dir)
 			.await
 			.with_context(|| format!("error creating directory {}", checkout_dir.display()))?;

@@ -1,27 +1,60 @@
 use std::fmt::Debug;
 use std::num::NonZero;
+use std::path::Path;
 use std::path::PathBuf;
 
 use anyhow::Context as _;
 use bstr::BString;
 use gix::remote::Direction;
+use gix::remote::fetch::Shallow;
 use itertools::Itertools as _;
 use pesde::Url;
 use tokio::task::spawn_blocking;
+use tokio::try_join;
 use tracing::instrument;
 
-const SHALLOW: gix::remote::fetch::Shallow =
-	gix::remote::fetch::Shallow::DepthAtRemote(NonZero::new(1).unwrap());
+#[derive(Debug, Clone, Copy)]
+pub struct RefreshOptions {
+	shallow_depth: Option<NonZero<u32>>,
+	refspecs: &'static [&'static str],
+}
 
-// TODO: use an atomic rename for initial clone
+impl RefreshOptions {
+	pub const INDEX: Self = Self {
+		shallow_depth: Some(NonZero::new(1).unwrap()),
+		refspecs: &["+HEAD:refs/pesde/head"],
+	};
+
+	pub const FULL: Self = Self {
+		shallow_depth: None,
+		refspecs: &[
+			"+HEAD:refs/pesde/head",
+			"+refs/heads/*:refs/heads/*",
+			"+refs/tags/*:refs/tags/*",
+		],
+	};
+
+	fn shallow(self) -> Shallow {
+		match self.shallow_depth {
+			Some(depth) => Shallow::DepthAtRemote(depth),
+			None => Shallow::NoChange,
+		}
+	}
+}
+
 #[instrument(skip_all, level = "debug")]
-pub async fn refresh_git_repo(path: PathBuf, repo_url: Url) -> anyhow::Result<()> {
-	let context = path.clone();
-
+pub async fn refresh_git_repo(
+	path: PathBuf,
+	tmp_dir: &Path,
+	repo_url: Url,
+	options: RefreshOptions,
+) -> anyhow::Result<()> {
 	if tokio::fs::try_exists(&path)
 		.await
 		.with_context(|| format!("error checking if path exists: {}", path.display()))?
 	{
+		let context = path.clone();
+
 		spawn_blocking(move || {
 			let repo = gix::open_opts(&path, gix::open::Options::isolated())?;
 			let remote = repo
@@ -33,7 +66,7 @@ pub async fn refresh_git_repo(path: PathBuf, repo_url: Url) -> anyhow::Result<()
 				.context("error connecting to remote repository")?
 				.prepare_fetch(gix::progress::Discard, Default::default())
 				.context("error preparing fetch from remote repository")?
-				.with_shallow(SHALLOW)
+				.with_shallow(options.shallow())
 				.receive(gix::progress::Discard, &false.into())
 				.context("error reading from remote repository")?;
 
@@ -43,7 +76,7 @@ pub async fn refresh_git_repo(path: PathBuf, repo_url: Url) -> anyhow::Result<()
 		.unwrap()
 		.with_context(|| {
 			format!(
-				"error refreshing git index of {} at path: {}",
+				"error refreshing git repository of {} at path: {}",
 				repo_url,
 				context.display()
 			)
@@ -53,21 +86,32 @@ pub async fn refresh_git_repo(path: PathBuf, repo_url: Url) -> anyhow::Result<()
 	}
 
 	let url = gix::Url::try_from(repo_url.as_str()).context("error parsing git url")?;
+	let tmp_dir_og = tmp_dir.join(format!("clone-{}", rand::random::<u64>()));
 
-	tokio::fs::create_dir_all(&path).await?;
+	try_join!(
+		async {
+			if let Some(parent) = path.parent() {
+				tokio::fs::create_dir_all(&parent).await?;
+			}
 
+			Ok(())
+		},
+		tokio::fs::create_dir_all(&tmp_dir),
+	)?;
+
+	let tmp_dir = tmp_dir_og.clone();
 	spawn_blocking(move || {
 		gix::clone::PrepareFetch::new(
 			url,
-			path,
+			tmp_dir_og,
 			gix::create::Kind::Bare,
 			gix::create::Options::default(),
 			gix::open::Options::isolated(),
 		)
 		.context("error preparing clone of git repository")?
-		.with_shallow(SHALLOW)
-		.configure_remote(|mut remote| {
-			remote.replace_refspecs(["+HEAD:refs/pesde/head"], Direction::Fetch)?;
+		.with_shallow(options.shallow())
+		.configure_remote(move |mut remote| {
+			remote.replace_refspecs(options.refspecs.iter().copied(), Direction::Fetch)?;
 			Ok(remote)
 		})
 		.fetch_only(gix::progress::Discard, &false.into())
@@ -78,11 +122,17 @@ pub async fn refresh_git_repo(path: PathBuf, repo_url: Url) -> anyhow::Result<()
 	.unwrap()
 	.with_context(|| {
 		format!(
-			"error cloning git index of {} at path: {}",
+			"error cloning git repository of {} at path: {}",
 			repo_url,
-			context.display()
+			tmp_dir.display()
 		)
 	})?;
+
+	match tokio::fs::rename(tmp_dir, path).await {
+		Ok(_) => {}
+		Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+		Err(e) => Err(e).context("failed to refresh git repository")?,
+	}
 
 	Ok(())
 }

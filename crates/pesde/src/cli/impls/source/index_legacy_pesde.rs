@@ -45,7 +45,9 @@ use tokio::task::spawn_blocking;
 use tracing::instrument;
 
 use crate::cli::dirs::cache_dir;
+use crate::cli::dirs::cache_dir_tmp;
 use crate::cli::impls::source::NetworkAccess;
+use crate::cli::impls::source::git_index::RefreshOptions;
 use crate::cli::impls::source::git_index::read_file;
 use crate::cli::impls::source::git_index::refresh_git_repo;
 use crate::cli::impls::source::git_index::root_tree;
@@ -78,7 +80,13 @@ impl IndexLegacyPesdePackageSource {
 
 		{
 			let _permit = network.network_concurrency.acquire().await?;
-			refresh_git_repo(path.clone().into_path_buf(), url.clone()).await?;
+			refresh_git_repo(
+				path.clone().into_path_buf(),
+				cache_dir_tmp()?,
+				url.clone(),
+				RefreshOptions::INDEX,
+			)
+			.await?;
 		}
 
 		spawn_blocking(move || {
