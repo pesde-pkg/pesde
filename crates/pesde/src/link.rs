@@ -235,7 +235,9 @@ impl LinkVfs {
 			aliases: Default::default(),
 			install_dir: from.diff(&self.install_directory(package, structure)),
 			files_dir: from.diff(&self.files_dir(package, structure)),
-			require_path: from.diff(&self.require_path_for(package, structure)),
+			require_path: self
+				.require_path_for(package, structure)
+				.map_or_default(|p| from.diff(&p)),
 		}
 	}
 
@@ -260,15 +262,14 @@ impl LinkVfs {
 		&self,
 		package: &PackageId,
 		structure: &PackageStructure,
-	) -> VfsPath {
+	) -> Option<VfsPath> {
 		let dir = self.install_directory(package, structure);
 		match structure {
 			PackageStructure::Pesde { exports, .. }
 			| PackageStructure::LegacyPesde { exports, .. } => {
-				// TODO: handle libless (binary only)
-				dir.join(&exports.lib().unwrap().parse().unwrap())
+				Some(dir.join(&exports.lib()?.parse().unwrap()))
 			}
-			PackageStructure::Wally { .. } => dir,
+			PackageStructure::Wally { .. } => Some(dir),
 		}
 	}
 
@@ -327,11 +328,9 @@ impl LinkVfs {
 					format_args!("package {}", for_package.package_id),
 					config.clone(),
 					&for_package_dir,
-					dependencies.map(|(alias, dependency)| {
-						(
-							alias,
-							self.require_path_for(dependency.package_id, dependency.structure),
-						)
+					dependencies.filter_map(|(alias, dependency)| {
+						self.require_path_for(dependency.package_id, dependency.structure)
+							.map(|require_path| (alias, require_path))
 					}),
 				)
 				.await?;
@@ -345,17 +344,17 @@ impl LinkVfs {
 				shims.reserve_exact(dependencies.size_hint().0);
 
 				let mut tasks = dependencies
-					.map(|(alias, dependency)| {
+					.filter_map(|(alias, dependency)| {
 						let shim = Shim {
 							package: for_package.package_id.clone(),
 							alias: alias.clone(),
 							dependency: dependency.package_id.clone(),
 							path: dependencies_dir.join(&format!("{alias}.luau").parse().unwrap()),
 							require_path: self
-								.require_path_for(dependency.package_id, dependency.structure),
+								.require_path_for(dependency.package_id, dependency.structure)?,
 						};
 
-						async move { self.write_shim(&shim, "").await.map(|_| shim) }
+						Some(async move { self.write_shim(&shim, "").await.map(|_| shim) })
 					})
 					.collect::<FuturesUnordered<_>>();
 
@@ -397,7 +396,7 @@ impl LinkVfs {
 							dependency: dependency.package_id.clone(),
 							path: dependencies_dir.join(&format!("{alias}.luau").parse().unwrap()),
 							require_path: self
-								.require_path_for(dependency.package_id, dependency.structure),
+								.require_path_for(dependency.package_id, dependency.structure)?,
 						};
 
 						Some(async move { self.write_shim(&shim, "").await.map(|_| shim) })

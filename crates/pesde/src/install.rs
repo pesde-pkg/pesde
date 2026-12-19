@@ -462,7 +462,7 @@ impl Project {
 
 							Some((
 								alias,
-								subprojects[importer].require_path_for(id, &installed.structure),
+								subprojects[importer].require_path_for(id, &installed.structure)?,
 							))
 						}),
 				),

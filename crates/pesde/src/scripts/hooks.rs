@@ -117,6 +117,7 @@ pub(crate) struct PostInstallPackage {
 	pub(crate) aliases: HashSet<Alias>,
 	pub(crate) install_dir: Box<str>,
 	pub(crate) files_dir: Box<str>,
+	#[serde(skip_serializing_if = "str::is_empty")]
 	pub(crate) require_path: Box<str>,
 }
 
