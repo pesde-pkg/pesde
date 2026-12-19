@@ -1,7 +1,6 @@
 //! Signatures and public keys
 
 use std::fmt::Display;
-use std::io::Read as _;
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -27,8 +26,9 @@ impl PublicKeyAlgorithm {
 	#[must_use]
 	const fn size(self) -> usize {
 		match self {
-			Self::MlDsa87P384 => ssh_key::public::MlDsa87P384PublicKey::BYTE_SIZE,
-			Self::MlDsa44Ed25519 => ssh_key::public::MlDsa44Ed25519PublicKey::BYTE_SIZE,
+			// RFC 10073 styled encoding
+			Self::MlDsa87P384 => 2592 + 97,
+			Self::MlDsa44Ed25519 => 1312 + 32,
 		}
 	}
 }
@@ -301,48 +301,27 @@ pub mod __private {
 	impl PublicKeyExt for PublicKey {
 		fn as_key_data(&self) -> Option<ssh_key::public::KeyData> {
 			use ssh_key::encoding::Decode as _;
-			use ssh_key::encoding::Encode as _;
-			use ssh_key::encoding::Reader;
-
-			// hack around the lack of a TryFrom constructor.
-			// remove when that is added and the dependency is updated.
-			#[derive(Clone)]
-			struct PrefixedSliceReader<'a> {
-				prefix: &'a [u8],
-				slice: &'a [u8],
-			}
-			impl Reader for PrefixedSliceReader<'_> {
-				fn read<'o>(
-					&mut self,
-					out: &'o mut [u8],
-				) -> Result<&'o [u8], ssh_key::encoding::Error> {
-					match ((&mut self.prefix).chain(&mut self.slice)).read_exact(out) {
-						Ok(()) => Ok(out),
-						Err(_) => Err(ssh_key::encoding::Error::Length),
-					}
-				}
-
-				fn remaining_len(&self) -> usize {
-					self.prefix.len() + self.slice.len()
-				}
-			}
+			use ssh_key::encoding::Reader as _;
 
 			match self.algorithm() {
 				PublicKeyAlgorithm::MlDsa87P384 => {
-					let Ok(prefix) = self.data().encoded_len().and_then(|l| l.encode_vec()) else {
-						return None;
-					};
-					let reader = PrefixedSliceReader {
-						prefix: &prefix,
-						slice: self.data(),
-					};
-					let Ok(mut reader) = reader.into_decoder() else {
-						return None;
-					};
+					let (mldsa, p384) = self.data().split_at(2592);
 
-					ssh_key::public::MlDsa87P384PublicKey::decode(&mut reader)
-						.map(ssh_key::public::KeyData::MlDsa87P384)
-						.ok()
+					// ssh-key doesn't expose a constructor, so a hacky way to use the Decode impl it is
+					let mut encoded = [0; ssh_key::public::MlDsa87P384PublicKey::BYTE_SIZE + 4];
+					encoded[0..4].copy_from_slice(
+						&(ssh_key::public::MlDsa87P384PublicKey::BYTE_SIZE as u32).to_be_bytes(),
+					);
+					encoded[4..2592 + 4].copy_from_slice(mldsa);
+					encoded[2592 + 4..2592 + 4 + 4].copy_from_slice(&97u32.to_be_bytes());
+					encoded[2592 + 4 + 4..].copy_from_slice(p384);
+
+					Some(ssh_key::public::KeyData::MlDsa87P384(
+						ssh_key::public::MlDsa87P384PublicKey::decode(
+							&mut (encoded.into_decoder().ok()?),
+						)
+						.ok()?,
+					))
 				}
 				PublicKeyAlgorithm::MlDsa44Ed25519 => self
 					.data()
@@ -350,6 +329,24 @@ pub mod __private {
 					.map(ssh_key::public::KeyData::MlDsa44Ed25519)
 					.ok(),
 			}
+		}
+	}
+
+	#[must_use]
+	pub fn key_data_to_public_key(key_data: &ssh_key::public::KeyData) -> Option<PublicKey> {
+		use ssh_key::encoding::Encode as _;
+		match key_data {
+			ssh_key::public::KeyData::MlDsa87P384(key) => {
+				let ssh_bytes = key.encode_vec().ok()?;
+				let mut data = [0; 2592 + 97];
+				data[0..2592].copy_from_slice(&ssh_bytes[4..2592 + 4]);
+				data[2592..].copy_from_slice(&ssh_bytes[2592 + 4 + 4..]);
+				PublicKey::new(PublicKeyAlgorithm::MlDsa87P384, data)
+			}
+			ssh_key::public::KeyData::MlDsa44Ed25519(key) => {
+				PublicKey::new(PublicKeyAlgorithm::MlDsa44Ed25519, key.to_bytes())
+			}
+			_ => None,
 		}
 	}
 }
