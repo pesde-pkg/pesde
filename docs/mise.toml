@@ -1,0 +1,18 @@
+[tools]
+node = "26"
+pnpm = "11"
+
+[tasks.setup]
+run = "pnpm install --frozen-lockfile"
+
+[tasks.dev]
+depends = ["setup"]
+run = "pnpm dev"
+
+[tasks.build]
+depends = ["setup"]
+run = "pnpm build"
+
+[tasks.check]
+depends = ["setup"]
+run = "pnpm astro check"

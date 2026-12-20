@@ -4,3 +4,7 @@ cobertura.xml
 tarpaulin-report.html
 build_rs_cov.profraw
 *.sqlite*
+/result
+/result-*
+/crates/*/.env
+mise.local.toml

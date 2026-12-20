@@ -9,6 +9,11 @@ services:
     volumes:
       - db:/var/lib/postgresql
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
 volumes:
   db:

@@ -1,0 +1,25 @@
+name: Setup
+description: Environment setup
+
+inputs:
+  tools:
+    default: rust
+  cache:
+    default: "true"
+  cache-key:
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@v5
+      with:
+        install_args: ${{ inputs.tools }}
+        cache: ${{ inputs.cache }}
+        cache_key: "{{default}}-{{install_args_hash}}"
+
+    - if: inputs.cache == 'true' && contains(inputs.tools, 'rust')
+      uses: Swatinem/rust-cache@v2
+      with:
+        key: ${{ inputs.cache-key }}
+        save-if: ${{ github.ref_name == github.event.repository.default_branch }}

@@ -1,0 +1,116 @@
+monorepo_root = true
+
+[monorepo]
+config_roots = ["crates/pesde", "crates/registry-backend-postgres", "docs"]
+lockfile = true
+
+[settings]
+idiomatic_version_file_enable_tools = ["rust"]
+lockfile = true
+
+[vars]
+sqlx_offline = "1"
+
+[hooks]
+enter = { task = "sql:env" }
+postinstall = { task = "sql:env" }
+
+[tools]
+"cargo:sqlx-cli" = { version = "0.9.1", default-features = false, features = [
+  "rustls",
+  "sqlite",
+  "postgres",
+], lazy = true, lazy_bins = [
+  "sqlx",
+  "cargo-sqlx",
+] }
+
+[task_templates."sqlx:check"]
+env = { SQLX_OFFLINE = "0" }
+run = [
+  "cargo sqlx --no-dotenv database setup",
+  "cargo sqlx --no-dotenv prepare --check",
+]
+
+[task_templates."sqlx:prepare"]
+env = { SQLX_OFFLINE = "0" }
+run = [
+  "cargo sqlx --no-dotenv database setup",
+  "cargo sqlx --no-dotenv prepare",
+]
+
+[task_templates."sqlx:env"]
+run = 'printf "DATABASE_URL=%s\nSQLX_OFFLINE=%s\n" "{{vars.db_url}}" "{{vars.sqlx_offline}}" > .env'
+run_windows = '(echo DATABASE_URL={{vars.db_url}}&echo SQLX_OFFLINE={{vars.sqlx_offline}}) > .env'
+
+[tasks.check]
+depends = ["style", "rust:test"]
+
+[tasks.style]
+depends = ["rust:fmt", "rust:lint", "//docs:check"]
+
+[tasks."rust:check"]
+depends = ["rust:fmt", "rust:lint", "rust:test"]
+
+[tasks."rust:fmt"]
+tools = { rust = { version = "nightly", profile = "minimal", components = "rustfmt" } }
+usage = 'flag "--fix"'
+run = "{% if usage.fix %}cargo fmt --all{% else %}cargo fmt --all -- --check{% endif %}"
+
+[tasks."rust:lint"]
+run = "cargo clippy --all --all-targets --all-features -- -D warnings"
+
+[tasks."rust:test"]
+run = "cargo test --all --all-features --locked"
+
+[tasks.version]
+tools = { jq = "1.7" }
+quiet = true
+raw = true
+usage = 'arg "[crate]" default="pesde"'
+run = 'cargo metadata --format-version 1 --no-deps | jq -r ".packages[] | select(.name == env.usage_crate) | .version"'
+
+[tasks."sql:check"]
+# not a `depends` because we need 1 job since SQLx seems to have a race condition when checking multiple crates at once
+run = "mise run --jobs 1 //crates/...:sql:check"
+
+[tasks."sql:prepare"]
+depends = ["//crates/...:sql:prepare"]
+
+[tasks."sql:env"]
+depends = ["//crates/...:sql:env"]
+
+[tasks."publish:status:crate"]
+tools = { jq = "1.7" }
+quiet = true
+raw = true
+usage = '''
+arg "<crate>"
+arg "<version>"
+'''
+run = 'curl -sSL -A "pesde-ci (https://github.com/pesde-pkg/pesde)" "https://crates.io/api/v1/crates/{{usage.crate}}" | jq -r "(.versions // []) | any(.num == env.usage_version)"'
+
+[tasks."publish:status:image"]
+quiet = true
+raw = true
+usage = '''
+arg "<image>"
+arg "<tag>"
+'''
+shell = "bash -c"
+run = '''
+if out=$(docker manifest inspect "$usage_image:$usage_tag" 2>&1); then
+  echo true
+elif echo "$out" | grep -qiE 'no such manifest|manifest unknown|name unknown|unknown: artifact'; then
+  echo false
+else
+  echo "$out" >&2
+  exit 1
+fi
+'''
+
+[tasks."registry:build"]
+run = "nix build .#registry --print-build-logs"
+
+[tasks."registry:image"]
+run = 'docker load -i "$(nix build .#registry-image --no-link --print-out-paths --print-build-logs)"'

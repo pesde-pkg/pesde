@@ -1,0 +1,14 @@
+[vars]
+db_url = "sqlite://pesde.sqlite"
+
+[env]
+DATABASE_URL = "{{vars.db_url}}"
+
+[tasks."sql:check"]
+extends = "sqlx:check"
+
+[tasks."sql:prepare"]
+extends = "sqlx:prepare"
+
+[tasks."sql:env"]
+extends = "sqlx:env"

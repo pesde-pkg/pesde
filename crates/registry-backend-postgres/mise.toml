@@ -1,0 +1,22 @@
+[vars]
+db_url = "postgres://postgres:root@127.0.0.1:5432/test-pesde-registry"
+
+[env]
+DATABASE_URL = "{{vars.db_url}}"
+
+[tasks."db:up"]
+run = "docker compose up --detach --wait"
+
+[tasks."db:down"]
+run = "docker compose down"
+
+[tasks."sql:check"]
+extends = "sqlx:check"
+depends = ["db:up"]
+
+[tasks."sql:prepare"]
+extends = "sqlx:prepare"
+depends = ["db:up"]
+
+[tasks."sql:env"]
+extends = "sqlx:env"

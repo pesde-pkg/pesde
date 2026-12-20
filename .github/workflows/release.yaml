@@ -3,60 +3,49 @@ on:
   push:
     tags:
       - v*
+
+permissions:
+  contents: read
+
 env:
   CRATE_NAME: pesde
   BIN_NAME: pesde
   SQLX_OFFLINE: 1
+  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+
 jobs:
   prepare:
     name: Prepare
     runs-on: ubuntu-latest
     outputs:
-      toolchain: ${{ steps.extract-toolchain-version.outputs.result }}
       version: ${{ steps.extract_version.outputs.bin }}
       found: ${{ steps.publish_status.outputs.value }}
       registry_version: ${{ steps.extract_version.outputs.registry }}
-      registry_publish_status: ${{ steps.registry_publish_status.outputs.value }}
-      registry_image: "ghcr.io/${{ steps.repository_owner.outputs.lowercase }}/registry"
+      registry_published: ${{ steps.registry_publish_status.outputs.value }}
+      registry_image: ${{ steps.registry_image.outputs.name }}
     steps:
-      - uses: actions/checkout@v6
-
-      - name: Extract Toolchain version from rust-toolchain.toml
-        id: extract-toolchain-version
-        uses: mikefarah/yq@v4
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
         with:
-          cmd: yq '.toolchain.channel' rust-toolchain.toml
+          cache: false
 
       - name: Extract version
         id: extract_version
         run: |
-          BIN_VERSION=$(cargo metadata --format-version 1 --no-deps | jq -r '.packages[] | select(.name == "${{ env.CRATE_NAME }}") | .version')
-          REGISTRY_VERSION=$(cargo metadata --format-version 1 --no-deps | jq -r '.packages[] | select(.name == "${{ env.CRATE_NAME }}-registry") | .version')
-          echo "bin=$BIN_VERSION" >> $GITHUB_OUTPUT
-          echo "registry=$REGISTRY_VERSION" >> $GITHUB_OUTPUT
+          echo "bin=$(mise run version ${{ env.CRATE_NAME }})" >> "$GITHUB_OUTPUT"
+          echo "registry=$(mise run version ${{ env.CRATE_NAME }}-registry)" >> "$GITHUB_OUTPUT"
 
       - name: Check publish status
         id: publish_status
-        shell: bash
-        run: |
-          set -euo pipefail
-          FOUND=$(curl -sSL --fail-with-body "https://crates.io/api/v1/crates/${{ env.CRATE_NAME }}" | jq -r '.versions | any(.num == "${{ steps.extract_version.outputs.bin }}")')
-          echo "value=$FOUND" >> "$GITHUB_OUTPUT"
+        run: echo "value=$(mise run publish:status:crate ${{ env.CRATE_NAME }} ${{ steps.extract_version.outputs.bin }})" >> "$GITHUB_OUTPUT"
 
-      - name: Lowercase repository owner
-        uses: ASzc/change-string-case-action@v8
-        id: repository_owner
-        with:
-          string: ${{ github.repository_owner }}
+      - name: Get registry image name
+        id: registry_image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/registry" >> "$GITHUB_OUTPUT"
 
       - name: Get Docker image publish status
-        uses: tyriis/docker-image-tag-exists@v2.1.0
         id: registry_publish_status
-        continue-on-error: true
-        with:
-          registry: ghcr.io
-          repository: "${{ steps.repository_owner.outputs.lowercase }}/registry"
-          tag: ${{ steps.extract_version.outputs.registry }}
+        run: echo "value=$(mise run publish:status:image ${{ steps.registry_image.outputs.name }} ${{ steps.extract_version.outputs.registry }})" >> "$GITHUB_OUTPUT"
 
   build:
     strategy:
@@ -91,12 +80,10 @@ jobs:
     needs: [prepare]
     if: ${{ needs.prepare.outputs.found == 'false' }}
     steps:
-      - uses: actions/checkout@v6
-
-      - name: Setup rust toolchain
-        uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
         with:
-          toolchain: ${{ needs.prepare.outputs.toolchain }}
+          cache: false
 
       - name: Set env
         shell: bash
@@ -129,16 +116,24 @@ jobs:
     name: Publish to crates.io
     runs-on: ubuntu-latest
     needs: [prepare, build]
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v6
-
-      - name: Setup rust toolchain
-        uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
         with:
-          toolchain: ${{ needs.prepare.outputs.toolchain }}
+          cache: false
+
+      - name: Authenticate with crates.io
+        id: auth
+        uses: rust-lang/crates-io-auth-action@v1
 
       - name: Publish
-        run: cargo publish --token ${{ secrets.CRATES_IO_TOKEN }} --allow-dirty --locked
+        run: cargo publish --no-verify --allow-dirty --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
   create_release:
     name: Create Release
@@ -147,7 +142,7 @@ jobs:
       contents: write
     needs: [prepare, publish]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: actions/download-artifact@v8
@@ -167,7 +162,7 @@ jobs:
           fi
 
       - name: Create Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: v${{ needs.prepare.outputs.version }}
           draft: true
@@ -175,28 +170,32 @@ jobs:
           files: artifacts/*
 
   build-registry-image:
-    name: Build Docker image
+    name: Build registry image (${{ matrix.arch }})
     needs: [prepare]
-    if: ${{ needs.prepare.outputs.registry_publish_status == 'not found' }}
+    if: ${{ needs.prepare.outputs.registry_published == 'false' }}
     permissions:
       contents: read
       packages: write
     strategy:
       matrix:
         include:
-          - os: ubuntu-latest
-            platform: linux/amd64
+          - runner: ubuntu-latest
+            arch: amd64
 
-          - os: ubuntu-24.04-arm
-            platform: linux/arm64
-    runs-on: ${{ matrix.os }}
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    env:
+      IMAGE: ${{ needs.prepare.outputs.registry_image }}:${{ needs.prepare.outputs.registry_version }}-${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - name: Prepare
-        run: |
-          platform=${{ matrix.platform }}
-          echo "PLATFORM_PAIR=${platform//\//-}" >> $GITHUB_ENV
+      - uses: cachix/install-nix-action@v32
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build image
+        run: nix build .#registry-image --print-build-logs
 
       - name: Log into the Container registry
         uses: docker/login-action@v4
@@ -205,45 +204,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Build and push Docker image
-        id: build
-        uses: docker/build-push-action@v7
-        with:
-          platforms: ${{ matrix.platform }}
-          outputs: type=image,push-by-digest=true,name-canonical=true,push=true
-
-      - name: Export digest
+      - name: Push image
         run: |
-          mkdir -p ${{ runner.temp }}/digests
-          digest="${{ steps.build.outputs.digest }}"
-          touch "${{ runner.temp }}/digests/${digest#sha256:}"
-
-      - name: Upload digest
-        uses: actions/upload-artifact@v7
-        with:
-          name: digests-${{ env.PLATFORM_PAIR }}
-          path: ${{ runner.temp }}/digests/*
-          if-no-files-found: error
-          retention-days: 1
+          docker load -i result
+          docker tag pesde-registry:latest "$IMAGE"
+          docker push "$IMAGE"
 
   publish-registry-image:
     name: Publish Docker image
     runs-on: ubuntu-latest
     needs: [prepare, build-registry-image]
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ${{ needs.prepare.outputs.registry_image }}
+      VERSION: ${{ needs.prepare.outputs.registry_version }}
     steps:
-      - name: Download digests
-        uses: actions/download-artifact@v8
-        with:
-          path: ${{ runner.temp }}/digests
-          pattern: digests-*
-          merge-multiple: true
-
       - name: Log into the Container registry
         uses: docker/login-action@v4
         with:
@@ -255,19 +232,18 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       - name: Create manifest list and push
-        working-directory: ${{ runner.temp }}/digests
         run: |
-          if [[ "${{ needs.prepare.outputs.registry_version }}" == *"-"* ]]; then
+          if [[ "$VERSION" == *"-"* ]]; then
             TAG="pre"
           else
             TAG="latest"
           fi
           docker buildx imagetools create \
-            -t ${{ needs.prepare.outputs.registry_image }}:sha-${GITHUB_SHA} \
-            -t ${{ needs.prepare.outputs.registry_image }}:${{ needs.prepare.outputs.registry_version }} \
-            -t ${{ needs.prepare.outputs.registry_image }}:${TAG} \
-            $(printf '${{ needs.prepare.outputs.registry_image }}@sha256:%s ' *)
+            -t "$IMAGE:sha-${GITHUB_SHA}" \
+            -t "$IMAGE:$VERSION" \
+            -t "$IMAGE:$TAG" \
+            "$IMAGE:$VERSION-amd64" \
+            "$IMAGE:$VERSION-arm64"
 
       - name: Inspect image
-        run: |
-          docker buildx imagetools inspect ${{ needs.prepare.outputs.registry_image }}:${{ needs.prepare.outputs.registry_version }}
+        run: docker buildx imagetools inspect "$IMAGE:$VERSION"

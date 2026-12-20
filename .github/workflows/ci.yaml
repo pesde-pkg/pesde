@@ -1,0 +1,136 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_name != github.event.repository.default_branch }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  SQLX_OFFLINE: 1
+  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          cache: false
+
+      - id: version
+        run: echo "value=v$(mise run version pesde)+rev.g${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+  style:
+    name: Style
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+
+      - run: mise run style
+
+  sql:
+    name: SQL (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - //crates/pesde
+          - //crates/registry-backend-postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          tools: rust cargo:sqlx-cli
+          cache-key: ${{ matrix.project }}
+
+      - run: mise run ${{ matrix.project }}:sql:check
+
+  build:
+    name: Build ${{ matrix.test && 'and test ' || '' }}(${{ matrix.host }}-${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    needs: [prepare]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            host: linux
+            arch: x86_64
+            test: true
+
+          - runner: ubuntu-24.04-arm
+            host: linux
+            arch: aarch64
+
+          - runner: windows-latest
+            host: windows
+            arch: x86_64
+
+          - runner: macos-15-intel
+            host: macos
+            arch: x86_64
+
+          - runner: macos-latest
+            host: macos
+            arch: aarch64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+
+      - run: cargo build --bin pesde --all-features --locked
+
+      - if: matrix.test
+        run: mise run rust:test
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pesde-debug-${{ needs.prepare.outputs.version }}-${{ matrix.host }}-${{ matrix.arch }}
+          if-no-files-found: error
+          path: |
+            target/debug/pesde.exe
+            target/debug/pesde
+
+  registry-image:
+    name: Registry image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: |
+            keep-env-derivations = true
+            keep-outputs = true
+
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.lock', 'rust-toolchain.toml') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-${{ runner.arch }}-
+          gc-max-store-size-linux: 5G
+          save: ${{ github.ref_name == github.event.repository.default_branch }}
+          purge: ${{ github.ref_name == github.event.repository.default_branch }}
+          purge-prefixes: nix-${{ runner.os }}-${{ runner.arch }}-
+          purge-created: 0
+          purge-last-accessed: P1DT12H
+          purge-primary-key: never
+
+      - run: nix build .#registry-image --print-build-logs
