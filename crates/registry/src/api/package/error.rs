@@ -49,6 +49,11 @@ pub(super) enum Error {
 	#[error("OSI approved licenses are required, but a specified one isn't")]
 	LicenseNotOsiApproved,
 
+	#[error(
+		"the manifest file does not specify a license, but licenses are required by the registry"
+	)]
+	NoLicense,
+
 	#[error("the manifest file has a state mismatch")]
 	ManifestStateMismatch,
 
@@ -87,6 +92,7 @@ impl ResponseError for Error {
 			Error::InvalidManifest(_) => Category::BadRequest,
 			Error::InvalidLicense(_) => Category::BadRequest,
 			Error::LicenseNotOsiApproved => Category::BadRequest,
+			Error::NoLicense => Category::BadRequest,
 			Error::ManifestStateMismatch => Category::BadRequest,
 			Error::ManifestExternalUrl(_) => Category::BadRequest,
 			Error::Unauthorized => Category::Unauthorized,

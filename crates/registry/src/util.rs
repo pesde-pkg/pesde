@@ -52,4 +52,19 @@ impl Env {
 			),
 		}
 	}
+
+	pub async fn get_bool(&self, default: bool) -> bool {
+		match self.try_get().await {
+			Some(result) => match result.to_lowercase().as_str() {
+				"true" | "1" | "yes" => true,
+				"false" | "0" | "no" => false,
+				_ => panic!(
+					"{name} or {name}_FILE must be a boolean (true/false), but is `{value}`",
+					name = self.name,
+					value = result
+				),
+			},
+			None => default,
+		}
+	}
 }

@@ -39,6 +39,7 @@ pub struct AppState {
 	allowed_pesde_registries: Allowed,
 	allowed_wally_indices: Allowed,
 	only_osi_approved_licenses: bool,
+	require_licenses: bool,
 	access_token_hash: Option<TokenHash>,
 	read_requires_auth: bool,
 	max_archive_size: usize,
@@ -129,19 +130,14 @@ async fn main() -> std::io::Result<()> {
 		},
 		allowed_pesde_registries: Allowed::from_env(Env::new("ALLOWED_PESDE_REGISTRIES")).await,
 		allowed_wally_indices: Allowed::from_env(Env::new("ALLOWED_WALLY_INDICES")).await,
-		only_osi_approved_licenses: Env::new("ONLY_OSI_APPROVED_LICENSES")
-			.try_get()
-			.await
-			.is_some_and(|s| !s.is_empty()),
+		only_osi_approved_licenses: Env::new("ONLY_OSI_APPROVED_LICENSES").get_bool(false).await,
+		require_licenses: Env::new("REQUIRE_LICENSES").get_bool(false).await,
 		access_token_hash: Env::new("ACCESS_TOKEN")
 			.try_get()
 			.await
 			.as_deref()
 			.map(hash_token),
-		read_requires_auth: Env::new("READ_REQUIRES_AUTH")
-			.try_get()
-			.await
-			.is_some_and(|s| !s.is_empty()),
+		read_requires_auth: Env::new("READ_REQUIRES_AUTH").get_bool(false).await,
 		max_archive_size,
 	});
 

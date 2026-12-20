@@ -215,6 +215,8 @@ async fn handler(
 				}) {
 				return Err(Error::LicenseNotOsiApproved);
 			}
+		} else if app_state.require_licenses {
+			return Err(Error::NoLicense);
 		}
 
 		for (specifier, _) in dependencies.values() {
