@@ -8,7 +8,14 @@
     };
     crate2nix = {
       url = "github:nix-community/crate2nix";
-      inputs.nixpkgs.follows = "nixpkgs";
+      inputs = {
+        cachix.follows = "";
+        crate2nix_stable.follows = "";
+        flake-compat.follows = "";
+        nix-test-runner.follows = "";
+        nixpkgs.follows = "nixpkgs";
+        nixpkgs_stable.follows = "";
+      };
     };
   };
   outputs =
