@@ -10,6 +10,7 @@ lockfile = true
 
 [vars]
 sqlx_offline = "1"
+db_url = ""
 
 [hooks]
 enter = { task = "sql:env" }
