@@ -1,5 +1,6 @@
 //! Data models for the registry
 
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::convert::Infallible;
 use std::fmt::Display;
@@ -34,26 +35,25 @@ pub mod manifest;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ApiConfig {
-	pub max_api_version: u32,
-	pub allowed_public_key_algorithms: HashSet<PublicKeyAlgorithm>,
-	pub allowed_signatures: HashSet<SignatureKind>,
+	/// Inclusive range of API versions supported by this registry.
+	pub api_versions: [usize; 2],
+	/// The public key algorithms that are allowed to sign requests to this registry using which signature kinds.
+	pub allowed_identities: HashMap<PublicKeyAlgorithm, HashSet<SignatureKind>>,
 }
 
 impl ApiConfig {
 	#[must_use]
-	pub fn accepts_signature(&self, signature: &Signature) -> bool {
-		self.allowed_signatures.contains(&signature.kind())
+	pub fn accepts_signed(&self, signed: &UnvalidatedSigned<impl Signable>) -> bool {
+		self.allowed_identities
+			.get(&signed.body.signer().algorithm())
+			.is_some_and(|kinds| kinds.contains(&signed.sig.kind()))
 	}
 
 	#[must_use]
-	pub fn accepts_public_key(&self, public_key: &PublicKey) -> bool {
-		self.allowed_public_key_algorithms
-			.contains(&public_key.algorithm())
-	}
-
-	#[must_use]
-	pub fn accepts_consent<T: Tagged>(&self, consent: &Consent<T>) -> bool {
-		self.accepts_public_key(consent.consenter()) && self.accepts_signature(&consent.inner().sig)
+	pub fn accepts_consent(&self, consent: &Consent<impl Tagged>) -> bool {
+		self.allowed_identities
+			.get(&consent.consenter().algorithm())
+			.is_some_and(|kinds| kinds.contains(&consent.inner().sig.kind()))
 	}
 }
 

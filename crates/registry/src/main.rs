@@ -82,13 +82,15 @@ async fn main() -> std::io::Result<()> {
 		.unwrap_or(4 * 1024 * 1024);
 
 	let api_config = ApiConfig {
-		max_api_version: api::MAX,
-		allowed_public_key_algorithms: [
-			PublicKeyAlgorithm::MlDsa87P384,
-			PublicKeyAlgorithm::MlDsa44Ed25519,
+		api_versions: api::VERSIONS,
+		allowed_identities: [
+			(PublicKeyAlgorithm::MlDsa87P384, [SignatureKind::Ssh].into()),
+			(
+				PublicKeyAlgorithm::MlDsa44Ed25519,
+				[SignatureKind::Ssh].into(),
+			),
 		]
 		.into(),
-		allowed_signatures: [SignatureKind::Ssh].into(),
 	};
 	let api_config = web::Data::new(api_config);
 

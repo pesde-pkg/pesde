@@ -6,7 +6,7 @@ mod package;
 mod scope;
 mod tree;
 
-pub const MAX: u32 = 2;
+pub const VERSIONS: [usize; 2] = [2, 2];
 
 pub fn api(cfg: &mut actix_web::web::ServiceConfig) {
 	cfg.service(

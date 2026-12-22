@@ -109,7 +109,7 @@ async fn handler(
 	} = body;
 
 	let UnvalidatedSigned {
-		sig,
+		sig: _,
 		body:
 			PublishVersionUserScopeOpBody {
 				header,
@@ -119,7 +119,7 @@ async fn handler(
 			},
 	} = publish_version.inner();
 
-	if !api_config.accepts_public_key(&header.signer) || !api_config.accepts_signature(sig) {
+	if !api_config.accepts_signed(publish_version.inner()) {
 		return Err(Error::ApiParameterIgnored);
 	}
 
@@ -239,7 +239,7 @@ async fn handler(
 
 	let (tx, scope_size) = if let Some(scope_genesis) = scope_genesis {
 		let UnvalidatedSigned {
-			sig,
+			sig: _,
 			body: ScopeGenesisPayload {
 				scope_id,
 				owner,
@@ -247,7 +247,7 @@ async fn handler(
 			},
 		} = scope_genesis.inner();
 
-		if !api_config.accepts_signature(sig) {
+		if !api_config.accepts_signed(scope_genesis.inner()) {
 			return Err(Error::ApiParameterIgnored);
 		}
 

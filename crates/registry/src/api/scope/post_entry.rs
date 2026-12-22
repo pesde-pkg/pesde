@@ -31,11 +31,11 @@ async fn handler(
 	payload: Signed<UserScopeOp>,
 	api_config: &ApiConfig,
 ) -> Result<ScopeEntry, Error> {
-	let UnvalidatedSigned { sig, body: op } = payload.inner();
+	let UnvalidatedSigned { sig: _, body: op } = payload.inner();
 	if !matches!(
 		op,
 		UserScopeOp::RotateKey(_) | UserScopeOp::TransferOwnership(_)
-	) && (!api_config.accepts_public_key(op.signer()) || !api_config.accepts_signature(sig))
+	) && !api_config.accepts_signed(payload.inner())
 	{
 		return Err(Error::ApiParameterIgnored);
 	}
