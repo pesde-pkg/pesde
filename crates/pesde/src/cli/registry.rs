@@ -71,31 +71,83 @@ pub struct RegistryClient {
 	reqwest: reqwest::Client,
 	network_concurrency: Arc<Semaphore>,
 	authorization: Option<Box<[u8]>>,
+	api: UnderstoodApiVersion,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UnderstoodApiVersion {
+	// v2 actually is the first version of the transparency log-based registry design
+	// v1 and v0 are the "legacy_pesde" registry design
+	V2,
 }
 
 impl RegistryClient {
-	pub fn new(
+	pub async fn new(
 		url: Url,
 		reqwest: reqwest::Client,
 		network_concurrency: Arc<Semaphore>,
 		authorization: Option<Box<[u8]>>,
-	) -> Self {
-		Self {
+	) -> anyhow::Result<Self> {
+		let api_config: ApiConfig = {
+			let _permit = network_concurrency.acquire().await?;
+
+			let mut request = reqwest.request(Method::GET, format!("{}/api", rootless_url(&url)));
+			if let Some(authorization) = &authorization {
+				request = request.header(AUTHORIZATION, authorization.as_ref());
+			}
+
+			let response = request
+				.send()
+				.await
+				.context("failed to send request to registry")?;
+			let response = error_for_status_with_info(response).await?;
+
+			response
+				.json()
+				.await
+				.context("failed to parse response from registry")?
+		};
+
+		let api = std::range::RangeInclusive {
+			start: api_config.api_versions[0],
+			last: api_config.api_versions[1],
+		};
+		let api = api
+			.iter()
+			.rev()
+			.find_map(|v| match v {
+				2 => Some(UnderstoodApiVersion::V2),
+				_ => None,
+			})
+			.context("registry does not support any understood API versions")?;
+
+		Ok(Self {
 			url,
 			reqwest,
 			network_concurrency,
 			authorization,
-		}
+			api,
+		})
 	}
 
 	pub fn url(&self) -> &Url {
 		&self.url
 	}
 
-	fn request(&self, method: Method, path: impl Display) -> RequestBuilder {
-		let mut request = self
-			.reqwest
-			.request(method, format!("{}/api/v2/{path}", rootless_url(&self.url)));
+	fn request<P: Display>(
+		&self,
+		method: Method,
+		path: impl FnOnce(UnderstoodApiVersion) -> P,
+	) -> RequestBuilder {
+		let url = format!(
+			"{}/api/v{}/{}",
+			rootless_url(&self.url),
+			match self.api {
+				UnderstoodApiVersion::V2 => 2u8,
+			},
+			path(self.api),
+		);
+		let mut request = self.reqwest.request(method, url);
 
 		if let Some(authorization) = &self.authorization {
 			request = request.header(AUTHORIZATION, authorization.as_ref());
@@ -122,9 +174,7 @@ impl RegistryClient {
 		request: RequestBuilder,
 	) -> anyhow::Result<(SemaphorePermit<'_>, Response)> {
 		let (permit, response) = self.fetch_no_error(request).await?;
-		let response = error_for_status_with_body(response)
-			.await
-			.context("registry returned an error response")?;
+		let response = error_for_status_with_info(response).await?;
 
 		Ok((permit, response))
 	}
@@ -135,19 +185,18 @@ impl RegistryClient {
 	) -> anyhow::Result<Option<LogHeadResponse<ScopeEntryPayload>>> {
 		// TODO: check transparency log consistency & inclusion proofs
 		let (_permit, response) = self
-			.fetch_no_error(self.request(
-				Method::GET,
-				format!(
+			.fetch_no_error(self.request(Method::GET, |api| match api {
+				UnderstoodApiVersion::V2 => format!(
 					"scope/{}/log/head",
 					url_component_encode(&scope_id.to_string())
 				),
-			))
+			}))
 			.await?;
 
 		if response.status() == reqwest::StatusCode::NOT_FOUND {
 			Ok(None)
 		} else {
-			let head = error_for_status_with_body(response)
+			let head = error_for_status_with_info(response)
 				.await
 				.context("registry returned an error response")?
 				.json::<LogHeadResponse<ScopeEntryPayload>>()
@@ -163,7 +212,12 @@ impl RegistryClient {
 		payload: &ScopeEntryPayload,
 	) -> anyhow::Result<Entry<ScopeEntryPayload>> {
 		let (_permit, response) = self
-			.fetch(self.request(Method::POST, "scope/log/entry").json(payload))
+			.fetch(
+				self.request(Method::POST, |api| match api {
+					UnderstoodApiVersion::V2 => "scope/log/entry",
+				})
+				.json(payload),
+			)
 			.await?;
 
 		response
@@ -177,7 +231,12 @@ impl RegistryClient {
 		payload: Vec<u8>,
 	) -> anyhow::Result<Entry<ScopeEntryPayload>> {
 		let (_permit, response) = self
-			.fetch(self.request(Method::POST, "package/publish").body(payload))
+			.fetch(
+				self.request(Method::POST, |api| match api {
+					UnderstoodApiVersion::V2 => "package/publish",
+				})
+				.body(payload),
+			)
 			.await?;
 
 		response
@@ -197,15 +256,14 @@ impl RegistryClient {
 		T::Hasher: Hasher<T::Key, T::Value, Output = CurrentHash>,
 	{
 		let (_permit, response) = self
-			.fetch(self.request(
-				Method::GET,
-				format!(
+			.fetch(self.request(Method::GET, |api| match api {
+				UnderstoodApiVersion::V2 => format!(
 					"tree/{}/{}/entry/{}",
 					T::NAME,
 					url_component_encode(&root.root_hash().to_string()),
 					url_component_encode(&key.to_string()),
 				),
-			))
+			}))
 			.await?;
 		let response: TreeEntryEndpointResponse<T> = response
 			.json()
@@ -242,20 +300,18 @@ impl RegistryClient {
 		let root = *root;
 
 		let permit = self.network_concurrency.clone().acquire_owned().await?;
-		let response = error_for_status_with_body(
-			self.request(
-				Method::GET,
-				format!(
+		let response = error_for_status_with_info(
+			self.request(Method::GET, |api| match api {
+				UnderstoodApiVersion::V2 => format!(
 					"tree/{}/{}/entries",
 					T::NAME,
 					url_component_encode(&root.root_hash().to_string()),
 				),
-			)
+			})
 			.send()
 			.await?,
 		)
-		.await
-		.context("registry returned an error response")?;
+		.await?;
 
 		let stream = try_stream! {
 			let reader = StreamReader::new(response.bytes_stream().map_err(std::io::Error::other));
@@ -316,14 +372,13 @@ impl RegistryClient {
 		let results = {
 			let (_permit, response) = self
 				.fetch(
-					self.request(
-						Method::QUERY,
-						format!(
+					self.request(Method::QUERY, |api| match api {
+						UnderstoodApiVersion::V2 => format!(
 							"tree/{}/{}/transition",
 							T::NAME,
 							url_component_encode(&root.root_hash().to_string()),
 						),
-					)
+					})
 					.json(&operations[..]),
 				)
 				.await?;
@@ -416,14 +471,13 @@ impl RegistryClient {
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
 	) -> anyhow::Result<bytes::Bytes> {
 		let (_permit, response) = self
-			.fetch(self.request(
-				Method::GET,
-				format!(
+			.fetch(self.request(Method::GET, |api| match api {
+				UnderstoodApiVersion::V2 => format!(
 					"blob/by-hash/{}/{}",
 					url_component_encode(&hash.algorithm().to_string()),
 					url_component_encode(&hash.encoded()),
 				),
-			))
+			}))
 			.await?;
 
 		let reader = response_to_async_buf_read(response, reporter);
@@ -459,16 +513,17 @@ impl RegistryClient {
 	}
 }
 
-async fn error_for_status_with_body(response: Response) -> anyhow::Result<Response> {
+async fn error_for_status_with_info(response: Response) -> anyhow::Result<Response> {
 	if response.status().is_success() {
-		Ok(response)
-	} else {
-		let status = response.status();
-		let body = response.bytes().await.unwrap_or_default();
-		Err(anyhow::anyhow!(
-			"registry returned an error response: {} - {}",
-			status,
-			BString::from(&*body)
-		))
+		return Ok(response);
 	}
+
+	let status = response.status();
+	let url = response.url().clone();
+	let body = response.bytes().await.unwrap_or_default();
+	anyhow::bail!(
+		"registry returned an error response for {url}: {} - {}",
+		status,
+		BString::from(&*body)
+	)
 }
