@@ -16,7 +16,6 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   SQLX_OFFLINE: 1
-  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
 
 jobs:
   prepare:

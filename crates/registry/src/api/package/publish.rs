@@ -251,6 +251,13 @@ async fn handler(
 			return Err(Error::ApiParameterIgnored);
 		}
 
+		if !app_state
+			.reserved_scopes
+			.can_claim(&header.scope_id, &header.signer)
+		{
+			return Err(Error::Unauthorized);
+		}
+
 		if *scope_id != header.scope_id {
 			return Err(Error::BadGenesisEntry);
 		}

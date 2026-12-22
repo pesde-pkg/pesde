@@ -1,5 +1,5 @@
+use std::collections::HashMap;
 use std::collections::HashSet;
-use std::str::FromStr as _;
 
 use actix_cors::Cors;
 use actix_web::App;
@@ -11,6 +11,9 @@ use actix_web::middleware::from_fn;
 use actix_web::web;
 use pesde::Url;
 use pesde::registry::ApiConfig;
+use pesde::registry::Scope;
+use pesde::registry::ScopeId;
+use pesde::signature::PublicKey;
 use pesde::signature::PublicKeyAlgorithm;
 use pesde::signature::SignatureKind;
 use pesde_registry_core::db::Backend;
@@ -36,8 +39,9 @@ pub type Db = web::Data<dyn Backend>;
 
 pub struct AppState {
 	blob_storage: BlobStorage,
-	allowed_pesde_registries: Allowed,
-	allowed_wally_indices: Allowed,
+	allowed_pesde_registries: AllowedUrls,
+	allowed_wally_indices: AllowedUrls,
+	reserved_scopes: ReservedScopes,
 	only_osi_approved_licenses: bool,
 	require_licenses: bool,
 	access_token_hash: Option<TokenHash>,
@@ -91,7 +95,7 @@ async fn main() -> std::io::Result<()> {
 	let db = shared::db::connect(&Env::new("DATABASE_URL").get().await)
 		.await
 		.map_err(std::io::Error::other)?;
-	let db = web::Data::from(db);
+	let db: Db = web::Data::from(db);
 
 	let app_state = web::Data::new(AppState {
 		blob_storage: 'blob: {
@@ -128,16 +132,26 @@ async fn main() -> std::io::Result<()> {
 
 			panic!("no blob storage backend configured; set BLOB_STORAGE_ROOT or S3_ENDPOINT");
 		},
-		allowed_pesde_registries: Allowed::from_env(Env::new("ALLOWED_PESDE_REGISTRIES")).await,
-		allowed_wally_indices: Allowed::from_env(Env::new("ALLOWED_WALLY_INDICES")).await,
-		only_osi_approved_licenses: Env::new("ONLY_OSI_APPROVED_LICENSES").get_bool(false).await,
-		require_licenses: Env::new("REQUIRE_LICENSES").get_bool(false).await,
+		reserved_scopes: ReservedScopes::from_env(Env::new("RESERVED_SCOPES")).await,
+		allowed_pesde_registries: AllowedUrls::from_env(Env::new("ALLOWED_PESDE_REGISTRIES")).await,
+		allowed_wally_indices: AllowedUrls::from_env(Env::new("ALLOWED_WALLY_INDICES")).await,
+		only_osi_approved_licenses: Env::new("ONLY_OSI_APPROVED_LICENSES")
+			.try_parse_bool()
+			.await
+			.unwrap_or(false),
+		require_licenses: Env::new("REQUIRE_LICENSES")
+			.try_parse_bool()
+			.await
+			.unwrap_or(false),
 		access_token_hash: Env::new("ACCESS_TOKEN")
 			.try_get()
 			.await
 			.as_deref()
 			.map(hash_token),
-		read_requires_auth: Env::new("READ_REQUIRES_AUTH").get_bool(false).await,
+		read_requires_auth: Env::new("READ_REQUIRES_AUTH")
+			.try_parse_bool()
+			.await
+			.unwrap_or(false),
 		max_archive_size,
 	});
 
@@ -163,26 +177,18 @@ async fn main() -> std::io::Result<()> {
 	.await
 }
 
-pub struct Allowed(Option<HashSet<Url>>);
+pub struct AllowedUrls(Option<HashSet<Url>>);
 
-impl Allowed {
+impl AllowedUrls {
 	pub async fn from_env(env: Env) -> Self {
 		let Some(value) = env.try_get().await else {
 			return Self(None);
 		};
 
-		let inner = if value == "*" {
-			HashSet::new()
-		} else {
-			if value.is_empty() {
-				panic!("allowed urls must be a list of URLs separated by `;`, or exactly `*`");
-			}
-
-			value
-				.split(';')
-				.map(Url::from_str)
-				.collect::<Result<_, _>>()
-				.expect("parsing an allowed url failed")
+		let inner = match &*value {
+			"*" => HashSet::new(),
+			"" => panic!("allowed urls must be JSON array of URLs, or exactly `*`"),
+			_ => serde_json::from_str(&value).expect("parsing allowed urls failed"),
 		};
 
 		Self(Some(inner))
@@ -190,10 +196,32 @@ impl Allowed {
 
 	#[must_use]
 	pub fn allows(&self, url: &Url) -> bool {
-		let Some(allowed) = self.0.as_ref() else {
-			return false;
+		self.0
+			.as_ref()
+			.is_some_and(|a| a.is_empty() || a.contains(url))
+	}
+}
+
+pub struct ReservedScopes(HashMap<ScopeId, HashSet<PublicKey>>);
+
+impl ReservedScopes {
+	pub async fn from_env(env: Env) -> Self {
+		let Some(value) = env.try_get().await else {
+			return Self(HashMap::new());
 		};
 
-		allowed.is_empty() || allowed.contains(url)
+		let inner: HashMap<Scope, HashSet<PublicKey>> =
+			serde_json::from_str(&value).expect("parsing reserved scopes failed");
+		let inner = inner
+			.into_iter()
+			.map(|(scope, keys)| (ScopeId::from(&scope), keys))
+			.collect();
+
+		Self(inner)
+	}
+
+	#[must_use]
+	pub fn can_claim(&self, scope: &ScopeId, key: &PublicKey) -> bool {
+		self.0.get(scope).is_none_or(|keys| keys.contains(key))
 	}
 }

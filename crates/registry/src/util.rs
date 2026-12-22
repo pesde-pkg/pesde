@@ -53,18 +53,18 @@ impl Env {
 		}
 	}
 
-	pub async fn get_bool(&self, default: bool) -> bool {
-		match self.try_get().await {
-			Some(result) => match result.to_lowercase().as_str() {
+	// bools are handled specially because of how ambiguous they are
+	// the common values are accepted and a strict error is thrown for anything else
+	pub async fn try_parse_bool(&self) -> Option<bool> {
+		self.try_get()
+			.await
+			.map(|value| match value.to_ascii_lowercase().as_str() {
 				"true" | "1" | "yes" => true,
 				"false" | "0" | "no" => false,
 				_ => panic!(
-					"{name} or {name}_FILE must be a boolean (true/false), but is `{value}`",
-					name = self.name,
-					value = result
+					"{name} must be a boolean (true/false, 1/0, yes/no), but was `{value}`",
+					name = self.name
 				),
-			},
-			None => default,
-		}
+			})
 	}
 }

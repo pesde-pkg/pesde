@@ -12,6 +12,10 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Disable mise hooks
+      shell: bash
+      run: echo "MISE_NO_HOOKS=1" >> "$GITHUB_ENV"
+
     - uses: jdx/mise-action@v5
       with:
         install_args: ${{ inputs.tools }}
