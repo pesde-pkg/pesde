@@ -15,6 +15,7 @@ use crate::cli::scripts::CliHookRunner;
 mod add;
 mod auth;
 mod cas;
+mod convert;
 mod execute;
 mod init;
 mod install;
@@ -52,6 +53,8 @@ pub enum Command {
 	Run(run::RunCommand),
 
 	Execute(execute::ExecuteCommand),
+
+	Convert(convert::ConvertCommand),
 }
 
 impl Command {
@@ -69,13 +72,14 @@ impl Command {
 			Command::Update(cmd) => cmd.run(ctx).await,
 			Command::Run(cmd) => cmd.run(ctx).await,
 			Command::Execute(cmd) => cmd.run(ctx).await,
+			Command::Convert(cmd) => cmd.run(),
 		}
 	}
 }
 
 #[derive(Debug)]
 pub struct CommandContext {
-	reqwest: std::sync::LazyLock<reqwest::Client>,
+	reqwest: std::sync::LazyLock<(reqwest::Client, reqwest::Client)>,
 	cwd: std::sync::LazyLock<std::path::PathBuf>,
 	registries: tokio::sync::OnceCell<Registries>,
 	project: tokio::sync::OnceCell<(Arc<FsVfs>, Arc<FsStore>, Project, WorkspaceMember)>,
@@ -87,14 +91,25 @@ impl CommandContext {
 	pub fn new(network_concurrency: NonZero<usize>) -> Self {
 		Self {
 			reqwest: std::sync::LazyLock::new(|| {
-				reqwest::Client::builder()
-					.user_agent(concat!(
+				let builder = || {
+					reqwest::Client::builder().user_agent(concat!(
 						env!("CARGO_PKG_NAME"),
 						"/",
 						env!("CARGO_PKG_VERSION")
 					))
+				};
+
+				let reqwest = builder().build().expect("failed to build reqwest client");
+
+				let reqwest_no_decompression = builder()
+					.no_gzip()
+					.no_brotli()
+					.no_deflate()
+					.no_zstd()
 					.build()
-					.expect("failed to build reqwest client")
+					.expect("failed to build reqwest client with no decompression");
+
+				(reqwest, reqwest_no_decompression)
 			}),
 			cwd: std::sync::LazyLock::new(|| {
 				std::env::current_dir().expect("failed to get current working directory")
@@ -149,7 +164,8 @@ mod impls {
 				.get_or_try_init(|| async {
 					let cli_config = self.cli_config().await?;
 					Ok(Registries::new(
-						self.reqwest.clone(),
+						self.reqwest.0.clone(),
+						self.reqwest.1.clone(),
 						self.network_concurrency,
 						cli_config.auth_scripts.clone(),
 						self.cwd.clone().into(),

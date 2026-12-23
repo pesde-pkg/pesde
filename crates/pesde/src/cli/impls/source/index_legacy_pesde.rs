@@ -37,6 +37,7 @@ use pesde::source::WallyDependencySpecifier;
 use pesde::tree::PackageTree;
 use pesde::vfs::VfsPath;
 use reqwest::header::ACCEPT;
+use reqwest::header::ACCEPT_ENCODING;
 use reqwest::header::AUTHORIZATION;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -270,9 +271,11 @@ impl IndexLegacyPesdePackageSource {
 		let _permit = self.network.network_concurrency.acquire().await;
 		let mut request = self
 			.network
-			.reqwest
+			.reqwest_no_decompression
 			.get(&url)
-			.header(ACCEPT, "application/octet-stream");
+			.header(ACCEPT, "application/octet-stream")
+			// avoid auto-decompression for checksum verification
+			.header(ACCEPT_ENCODING, "gzip");
 
 		if let Some(authorization) = &self.network.authorization {
 			request = request.header(AUTHORIZATION, &**authorization);

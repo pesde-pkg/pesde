@@ -3834,6 +3834,7 @@ dependencies = [
  "croshet",
  "directories",
  "fast32",
+ "faster-hex",
  "flickzeug",
  "futures",
  "gix",

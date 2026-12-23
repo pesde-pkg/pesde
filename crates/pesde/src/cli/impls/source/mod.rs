@@ -141,6 +141,8 @@ pub fn checksum_archive(
 #[derive(Debug)]
 struct NetworkAccess {
 	pub reqwest: reqwest::Client,
+	// can't be enabled per-request [https://github.com/seanmonstar/reqwest/pull/2667]
+	pub reqwest_no_decompression: reqwest::Client,
 	pub network_concurrency: Arc<Semaphore>,
 	pub authorization: Option<Box<[u8]>>,
 }
@@ -149,6 +151,7 @@ struct NetworkAccess {
 pub struct Registries {
 	clients: Arc<Mutex<HashMap<Url, Arc<OnceCell<Arc<RegistryClient>>>>>>,
 	reqwest: reqwest::Client,
+	reqwest_no_decompression: reqwest::Client,
 	network_concurrency: Arc<Semaphore>,
 	auth_scripts: Arc<HashMap<Url, Box<str>>>,
 	auth_cwd: Box<Path>,
@@ -156,6 +159,7 @@ pub struct Registries {
 impl Registries {
 	pub fn new(
 		reqwest: reqwest::Client,
+		reqwest_no_decompression: reqwest::Client,
 		network_concurrency: NonZero<usize>,
 		auth_scripts: Arc<HashMap<Url, Box<str>>>,
 		auth_cwd: Box<Path>,
@@ -163,6 +167,7 @@ impl Registries {
 		Self {
 			clients: Default::default(),
 			reqwest,
+			reqwest_no_decompression,
 			network_concurrency: Arc::new(Semaphore::new(network_concurrency.get())),
 			auth_scripts,
 			auth_cwd,
@@ -172,6 +177,7 @@ impl Registries {
 	async fn network_access(&self, url: &Url) -> anyhow::Result<NetworkAccess> {
 		let mut access = NetworkAccess {
 			reqwest: self.reqwest.clone(),
+			reqwest_no_decompression: self.reqwest_no_decompression.clone(),
 			network_concurrency: self.network_concurrency.clone(),
 			authorization: None,
 		};

@@ -49,6 +49,7 @@ bin = [
     "dep:toml_edit",
     "dep:inquire",
     "dep:bytes",
+    "dep:faster-hex",
 
     "dep:windows",
 ]
@@ -164,6 +165,9 @@ inquire = { version = "0.9.5", default-features = false, optional = true, featur
     "console",
 ] }
 bytes = { version = "1.12.2", default-features = false, optional = true, features = [
+    "std",
+] }
+faster-hex = { version = "2.1.0", default-features = false, optional = true, features = [
     "std",
 ] }
 
