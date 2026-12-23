@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "\nINSERT INTO package_cache (id, inspection, layout, checksum)\nVALUES (?1, X'', ?2, ?3)\nON CONFLICT(id) DO UPDATE SET\n    layout = iif(checksum != excluded.checksum, layout, excluded.layout),\n    checksum = COALESCE(checksum, excluded.checksum)\nRETURNING checksum AS \"checksum?: sqlx::types::Text<Hash>\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "name": "checksum?: sqlx::types::Text<Hash>",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "package_cache",
+            "name": "checksum"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "47b0aaf51fbf18a74618f286f78bf6e53d5d6f80815aa2f0d50f1bc3d3a6a1fd"
+}

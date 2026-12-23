@@ -12,6 +12,7 @@ use futures::TryStreamExt as _;
 use futures::stream;
 use itertools::Itertools as _;
 use pesde::__private::str_as_fs_safe;
+use pesde::DependencySecurityData;
 use pesde::Url;
 use pesde::legacy::RelativePathBuf;
 use pesde::legacy::Target;
@@ -47,6 +48,7 @@ use tracing::instrument;
 use crate::cli::dirs::cache_dir;
 use crate::cli::dirs::cache_dir_tmp;
 use crate::cli::impls::source::NetworkAccess;
+use crate::cli::impls::source::checksum_archive;
 use crate::cli::impls::source::git_index::RefreshOptions;
 use crate::cli::impls::source::git_index::read_file;
 use crate::cli::impls::source::git_index::refresh_git_repo;
@@ -207,17 +209,23 @@ impl PackageSource for IndexLegacyPesdePackageSource {
 	async fn tree(
 		&self,
 		package_id: &PackageId,
+		security: &mut DependencySecurityData,
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
 	) -> Result<Box<dyn PackageTree>, SourceError> {
 		self.store
-			.get_or_fetch(package_id, &*reporter, async |to| {
-				self.fetch(package_id, reporter.clone(), to).await
+			.get_or_fetch_archive(package_id, &*reporter, security, async |expected, to| {
+				self.fetch(package_id, &expected, reporter.clone(), to)
+					.await
 			})
 			.await
 	}
 
 	#[instrument(skip(self), level = "debug")]
-	async fn inspect(&self, package_id: &PackageId) -> Result<InspectResult, SourceError> {
+	async fn inspect(
+		&self,
+		package_id: &PackageId,
+		_: &mut DependencySecurityData,
+	) -> Result<InspectResult, SourceError> {
 		self.store
 			.cached_inspect(package_id, async {
 				let PackageId::LegacyPesde(_, name, version, target) = package_id else {
@@ -249,9 +257,10 @@ impl IndexLegacyPesdePackageSource {
 	async fn fetch(
 		&self,
 		package_id: &PackageId,
+		expected: &DependencySecurityData,
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
 		to: &mut CasPackageStorer,
-	) -> anyhow::Result<()> {
+	) -> anyhow::Result<DependencySecurityData> {
 		let PackageId::LegacyPesde(_, name, version, target) = package_id else {
 			anyhow::bail!("invalid package id for index legacy pesde source: {package_id}");
 		};
@@ -274,7 +283,16 @@ impl IndexLegacyPesdePackageSource {
 		let bytes = response_to_async_buf_read(response, reporter);
 		tokio::pin!(bytes);
 
-		let decoder = async_compression::tokio::bufread::GzipDecoder::new(bytes);
+		let mut archive_bytes = Vec::new();
+		bytes
+			.read_to_end(&mut archive_bytes)
+			.await
+			.context("failed to read archive bytes")?;
+		let checksum = checksum_archive(package_id, expected.checksum, &archive_bytes)?;
+
+		let decoder = async_compression::tokio::bufread::GzipDecoder::new(std::io::Cursor::new(
+			archive_bytes,
+		));
 		let mut archive = tokio_tar::Archive::new(decoder);
 		let mut entries = archive
 			.entries()
@@ -325,7 +343,9 @@ impl IndexLegacyPesdePackageSource {
 			}
 		}
 
-		Ok(())
+		Ok(DependencySecurityData {
+			checksum: Some(checksum),
+		})
 	}
 }
 

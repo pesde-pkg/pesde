@@ -171,11 +171,13 @@ async fn prepare_queue(
 async fn resolve_version(
 	project: &Project,
 	resolution: &Resolution,
+	previous_resolution: Option<&Resolution>,
 	specifier: &DependencySpecifier,
 ) -> Result<(
 	PackageId,
 	PackageStructure,
 	BTreeMap<Alias, (DependencySpecifier, DependencyType)>,
+	DependencySecurityData,
 )> {
 	let mut visited = HashSet::new();
 	// most sources won't return Elsewhere
@@ -260,12 +262,24 @@ async fn resolve_version(
 
 	let (source, package_id, inspect_result) = result;
 
+	let mut security = previous_resolution
+		.and_then(|previous| previous.graph.get(&package_id))
+		.map_or_default(|node| node.security.clone());
+
 	let inspect = match inspect_result {
 		Some(inspect_result) => inspect_result,
-		None => source.inspect(&package_id).await.map_err(Error::source)?,
+		None => source
+			.inspect(&package_id, &mut security)
+			.await
+			.map_err(Error::source)?,
 	};
 
-	Ok((package_id, inspect.structure, inspect.dependencies))
+	Ok((
+		package_id,
+		inspect.structure,
+		inspect.dependencies,
+		security,
+	))
 }
 
 impl Project {
@@ -274,6 +288,7 @@ impl Project {
 	pub async fn solve(
 		&self,
 		previous_resolution: Option<&Resolution>,
+		reuse_versions: bool,
 	) -> Result<(Resolution, bool)> {
 		let root_manifest = self.member(Importer::root()).deser_manifest().await?;
 
@@ -283,7 +298,12 @@ impl Project {
 			graph: Default::default(),
 		};
 
-		let mut queue = prepare_queue(self, &mut resolution, previous_resolution).await?;
+		let mut queue = prepare_queue(
+			self,
+			&mut resolution,
+			previous_resolution.filter(|_| reuse_versions),
+		)
+		.await?;
 		if queue.is_empty() {
 			tracing::debug!("dependency graph is up to date");
 			return Ok((resolution, false));
@@ -295,8 +315,9 @@ impl Project {
 
 				tracing::debug!("resolving {} ({:?})", entry.specifier, entry.ty);
 
-				let (package_id, structure, dependencies) =
-					resolve_version(self, &resolution, &entry.specifier).await?;
+				let (package_id, structure, dependencies, security) =
+					resolve_version(self, &resolution, previous_resolution, &entry.specifier)
+						.await?;
 
 				match entry.user {
 					ResolveEntryUser::Importer(importer) => {
@@ -337,6 +358,7 @@ impl Project {
 					DependencyGraphNode {
 						dependencies: Default::default(),
 						structure: Some(structure),
+						security,
 					},
 				);
 

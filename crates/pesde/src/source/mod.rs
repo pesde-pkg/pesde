@@ -2,6 +2,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::DependencySecurityData;
 use crate::Url;
 use crate::registry::manifest::Alias;
 use crate::registry::manifest::DependencyType;
@@ -30,10 +31,15 @@ pub trait PackageSource: Send + Sync {
 	async fn tree(
 		&self,
 		package_id: &PackageId,
+		security: &mut DependencySecurityData,
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
 	) -> Result<Box<dyn PackageTree>, SourceError>;
 
-	async fn inspect(&self, package_id: &PackageId) -> Result<InspectResult, SourceError>;
+	async fn inspect(
+		&self,
+		package_id: &PackageId,
+		security: &mut DependencySecurityData,
+	) -> Result<InspectResult, SourceError>;
 }
 
 /// A provider of [PackageSource]s. This is used to provide the source implementations.

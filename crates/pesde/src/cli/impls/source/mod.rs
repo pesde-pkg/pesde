@@ -7,6 +7,8 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use pesde::Url;
 use pesde::Workspace;
+use pesde::hash::Hash;
+use pesde::source::PackageId;
 use pesde::source::PackageSource;
 use pesde::source::SourceError;
 use pesde::source::SourceId;
@@ -108,6 +110,32 @@ impl SourceProvider for CliSourceProvider {
 
 		Ok(source)
 	}
+}
+
+pub fn verify_checksum(
+	package_id: &PackageId,
+	expected: Option<Hash>,
+	actual: Hash,
+) -> anyhow::Result<()> {
+	if let Some(expected) = expected {
+		anyhow::ensure!(
+			actual == expected,
+			"checksum mismatch for package `{package_id}`: expected `{expected}`, got `{actual}`",
+		);
+	}
+
+	Ok(())
+}
+
+pub fn checksum_archive(
+	package_id: &PackageId,
+	expected: Option<Hash>,
+	archive: &[u8],
+) -> anyhow::Result<Hash> {
+	let algorithm = expected.as_ref().map_or_default(Hash::algorithm);
+	let actual = Hash::digest(algorithm, archive);
+	verify_checksum(package_id, expected, actual)?;
+	Ok(actual)
 }
 
 #[derive(Debug)]

@@ -8,6 +8,7 @@ use crate::Manifest;
 use crate::Workspace;
 use crate::link::PackageStructure;
 use crate::reporters::DownloadProgressReporter;
+use crate::resolver::DependencySecurityData;
 use crate::source::DependencySpecifier;
 use crate::source::InspectResult;
 use crate::source::PackageId;
@@ -62,6 +63,7 @@ impl PackageSource for WorkspacePackageSource {
 	async fn tree(
 		&self,
 		package_id: &PackageId,
+		_: &mut DependencySecurityData,
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
 	) -> Result<Box<dyn PackageTree>, SourceError> {
 		let PackageId::Workspace(importer) = package_id else {
@@ -76,7 +78,11 @@ impl PackageSource for WorkspacePackageSource {
 		)))
 	}
 
-	async fn inspect(&self, package_id: &PackageId) -> Result<InspectResult, SourceError> {
+	async fn inspect(
+		&self,
+		package_id: &PackageId,
+		_: &mut DependencySecurityData,
+	) -> Result<InspectResult, SourceError> {
 		let PackageId::Workspace(importer) = package_id else {
 			return Err(format!("invalid package id for workspace source: {package_id}").into());
 		};

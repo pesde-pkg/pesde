@@ -139,11 +139,12 @@ impl ExecuteCommand {
 					anyhow::Ok(source)
 				};
 
+				let mut security = Default::default();
 				let inspect_result = match inspect_result {
 					Some(inspect_result) => inspect_result,
 					None => get_source()
 						.await?
-						.inspect(&package_id)
+						.inspect(&package_id, &mut security)
 						.await
 						.map_err(anyhow::Error::from_boxed)
 						.context("failed to inspect package")?,
@@ -235,7 +236,7 @@ impl ExecuteCommand {
 					.await
 					.map_err(anyhow::Error::from_boxed)
 					.context("failed to get package source")?
-					.tree(&package_id, progress)
+					.tree(&package_id, &mut security, progress)
 					.await
 					.map_err(anyhow::Error::from_boxed)
 					.context("failed to download package")?;
@@ -243,8 +244,8 @@ impl ExecuteCommand {
 					.await
 					.context("failed to copy package to temporary directory")?;
 
-				let (resolution, _) = temp_project
-					.solve(None)
+				let (mut resolution, _) = temp_project
+					.solve(None, false)
 					.await
 					.context("failed to resolve package")?;
 
@@ -276,7 +277,7 @@ impl ExecuteCommand {
 
 				temp_project
 					.install(
-						&resolution,
+						&mut resolution,
 						InstallOptions::<CliReporter<Stderr>>::new()
 							.reporter(reporter)
 							.install_dependencies_mode(InstallDependenciesMode::Prod),

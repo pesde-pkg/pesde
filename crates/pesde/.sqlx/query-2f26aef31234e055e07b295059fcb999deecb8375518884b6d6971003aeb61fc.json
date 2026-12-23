@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT inspection, checksum AS \"checksum?: sqlx::types::Text<Hash>\" FROM package_cache WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "inspection",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "package_cache",
+            "name": "inspection"
+          }
+        }
+      },
+      {
+        "name": "checksum?: sqlx::types::Text<Hash>",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "package_cache",
+            "name": "checksum"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "2f26aef31234e055e07b295059fcb999deecb8375518884b6d6971003aeb61fc"
+}

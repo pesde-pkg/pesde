@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::hash::Hash;
 use crate::registry::manifest::Alias;
 use crate::registry::manifest::DependencyType;
 use serde::Deserialize;
@@ -32,10 +33,18 @@ pub struct ResolutionImporter {
 pub struct DependencyGraphNode {
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	pub dependencies: BTreeMap<Alias, (PackageId, DependencyType)>,
+	#[serde(flatten)]
+	pub security: DependencySecurityData,
 	/// This is stored here only in-memory as a little cache to avoid redundant lookups.
 	/// Serializing it would be leaky and overall a net negative.
 	#[serde(default, skip)]
 	pub structure: Option<PackageStructure>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DependencySecurityData {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub checksum: Option<Hash>,
 }
 
 pub mod lockfile {

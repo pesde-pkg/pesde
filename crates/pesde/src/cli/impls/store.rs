@@ -16,6 +16,7 @@ use futures::FutureExt as _;
 use futures::Stream;
 use futures::StreamExt as _;
 use futures::future::BoxFuture;
+use pesde::DependencySecurityData;
 use pesde::hash::Hash;
 use pesde::hash::HashAlgorithm;
 use pesde::hash::RuntimeHasher;
@@ -39,6 +40,7 @@ use tokio::task::JoinSet;
 use tokio_util::compat::Compat;
 use tokio_util::compat::TokioAsyncWriteCompatExt as _;
 
+use crate::cli::impls::source::verify_checksum;
 use crate::cli::impls::vfs::FsVfs;
 use crate::cli::impls::vfs::contextualize_io_error;
 use crate::cli::impls::vfs::unique_tmp_path;
@@ -93,23 +95,32 @@ impl FsStore {
 		&self,
 		package_id: &PackageId,
 		inspect_result: &InspectResult,
+		checksum: Option<Hash>,
 	) -> anyhow::Result<()> {
 		// TODO: we needn't reproducible semantics here, check if cbor-core is worth replacing
 		let inspection_bytes = cbor_core::Value::serialized(inspect_result)
 			.context("failed to serialize InspectResult for caching")?
 			.encode();
 
-		sqlx::query!(
+		let row = sqlx::query!(
 			r#"
-INSERT INTO package_cache (id, inspection, layout)
-VALUES (?1, ?2, X'')
-ON CONFLICT(id) DO UPDATE SET layout = excluded.layout
+INSERT INTO package_cache (id, inspection, layout, checksum)
+VALUES (?1, ?2, X'', ?3)
+ON CONFLICT(id) DO UPDATE SET
+    inspection = iif(checksum != excluded.checksum, inspection, excluded.inspection),
+    checksum = COALESCE(checksum, excluded.checksum)
+RETURNING checksum AS "checksum?: sqlx::types::Text<Hash>"
             "#,
 			package_id.to_string(),
 			inspection_bytes,
+			checksum.map(sqlx::types::Text),
 		)
-		.execute(&self.pool)
+		.fetch_one(&self.pool)
 		.await?;
+
+		if let Some(actual) = checksum {
+			verify_checksum(package_id, row.checksum.map(|c| c.0), actual)?;
+		}
 
 		Ok(())
 	}
@@ -117,70 +128,96 @@ ON CONFLICT(id) DO UPDATE SET layout = excluded.layout
 	async fn get_cached_inspect(
 		&self,
 		package_id: &PackageId,
-	) -> anyhow::Result<Option<InspectResult>> {
+	) -> anyhow::Result<(Option<InspectResult>, Option<Hash>)> {
 		let row = sqlx::query!(
-			"SELECT inspection FROM package_cache WHERE id = ?1",
+			r#"SELECT inspection, checksum AS "checksum?: sqlx::types::Text<Hash>" FROM package_cache WHERE id = ?1"#,
 			package_id.to_string()
 		)
 		.fetch_optional(&self.pool)
 		.await
 		.context("failed to fetch cached InspectResult")?;
 
-		let Some(row) = row.filter(|r| !r.inspection.is_empty()) else {
-			return Ok(None);
+		let Some(row) = row else {
+			return Ok((None, None));
 		};
 
-		let inspect_result = cbor_core::Value::decode_owned(row.inspection)
-			.context("failed to decode InspectResult from cache")?
-			.deserialized()
-			.context("failed to deserialize InspectResult from cache")?;
-		Ok(Some(inspect_result))
+		let checksum = row.checksum.map(|c| c.0);
+
+		let inspect_result = if row.inspection.is_empty() {
+			None
+		} else {
+			let inspect_result = cbor_core::Value::decode_owned(row.inspection)
+				.context("failed to decode InspectResult from cache")?
+				.deserialized()
+				.context("failed to deserialize InspectResult from cache")?;
+
+			Some(inspect_result)
+		};
+
+		Ok((inspect_result, checksum))
 	}
 
 	pub async fn get_cached_layout(
 		&self,
 		package_id: &PackageId,
-	) -> anyhow::Result<Option<CasPackageLayoutManifest>> {
+	) -> anyhow::Result<(Option<CasPackageLayoutManifest>, Option<Hash>)> {
 		let row = sqlx::query!(
-			"SELECT layout FROM package_cache WHERE id = ?1",
+			r#"SELECT layout, checksum AS "checksum?: sqlx::types::Text<Hash>" FROM package_cache WHERE id = ?1"#,
 			package_id.to_string()
 		)
 		.fetch_optional(&self.pool)
 		.await
 		.context("failed to fetch cached layout")?;
 
-		let Some(layout) = row.filter(|r| !r.layout.is_empty()) else {
-			return Ok(None);
+		let Some(row) = row else {
+			return Ok((None, None));
 		};
 
-		let layout = cbor_core::Value::decode_owned(layout.layout)
-			.context("failed to decode layout from cache")?
-			.deserialized()
-			.context("failed to deserialize layout from cache")?;
+		let checksum = row.checksum.map(|c| c.0);
 
-		Ok(Some(layout))
+		let layout = if row.layout.is_empty() {
+			None
+		} else {
+			let layout = cbor_core::Value::decode_owned(row.layout)
+				.context("failed to decode layout from cache")?
+				.deserialized()
+				.context("failed to deserialize layout from cache")?;
+
+			Some(layout)
+		};
+
+		Ok((layout, checksum))
 	}
 
 	pub async fn cache_layout(
 		&self,
 		package_id: &PackageId,
 		layout: &CasPackageLayoutManifest,
+		checksum: Option<Hash>,
 	) -> anyhow::Result<()> {
 		let layout_bytes = cbor_core::Value::serialized(layout)
 			.context("failed to serialize layout for caching")?
 			.encode();
 
-		sqlx::query!(
+		let row = sqlx::query!(
 			r#"
-INSERT INTO package_cache (id, inspection, layout)
-VALUES (?1, X'', ?2)
-ON CONFLICT(id) DO UPDATE SET layout = excluded.layout
+INSERT INTO package_cache (id, inspection, layout, checksum)
+VALUES (?1, X'', ?2, ?3)
+ON CONFLICT(id) DO UPDATE SET
+    layout = iif(checksum != excluded.checksum, layout, excluded.layout),
+    checksum = COALESCE(checksum, excluded.checksum)
+RETURNING checksum AS "checksum?: sqlx::types::Text<Hash>"
             "#,
 			package_id.to_string(),
 			layout_bytes,
+			checksum.map(sqlx::types::Text),
 		)
-		.execute(&self.pool)
+		.fetch_one(&self.pool)
 		.await?;
+
+		if let Some(actual) = checksum {
+			verify_checksum(package_id, row.checksum.map(|c| c.0), actual)?;
+		}
 
 		Ok(())
 	}
@@ -332,7 +369,7 @@ impl FsStore {
 		reporter: &dyn DownloadProgressReporter,
 		fetch: impl AsyncFnOnce(&mut CasPackageStorer) -> anyhow::Result<()>,
 	) -> Result<Box<dyn PackageTree>, SourceError> {
-		let cached = self
+		let (cached, _) = self
 			.get_cached_layout(package)
 			.await
 			.map_err(io::Error::other)?;
@@ -346,7 +383,50 @@ impl FsStore {
 
 		reporter.report_start();
 
-		let mut storer = CasPackageStorer {
+		let mut storer = self.storer(package);
+
+		fetch(&mut storer).await?;
+
+		Ok(storer.commit(None).await?)
+	}
+
+	pub async fn get_or_fetch_archive(
+		self: &Arc<Self>,
+		package: &PackageId,
+		reporter: &dyn DownloadProgressReporter,
+		security: &mut DependencySecurityData,
+		fetch: impl AsyncFnOnce(
+			DependencySecurityData,
+			&mut CasPackageStorer,
+		) -> anyhow::Result<DependencySecurityData>,
+	) -> Result<Box<dyn PackageTree>, SourceError> {
+		let (cached, checksum) = self
+			.get_cached_layout(package)
+			.await
+			.map_err(io::Error::other)?;
+
+		if let Some(checksum) = checksum {
+			verify_checksum(package, security.checksum, checksum)?;
+		}
+
+		security.checksum = security.checksum.or(checksum);
+
+		if let Some(manifest) = cached {
+			return Ok(Box::new(CasTree {
+				store: self.clone(),
+				manifest: Arc::new(manifest),
+			}));
+		}
+
+		reporter.report_start();
+
+		let mut storer = self.storer(package);
+		*security = fetch(security.clone(), &mut storer).await?;
+		Ok(storer.commit(security.checksum).await?)
+	}
+
+	fn storer(self: &Arc<Self>, package: &PackageId) -> CasPackageStorer {
+		CasPackageStorer {
 			tmp_file_path: unique_tmp_path(&self.vfs.cas_dir),
 			store: self.clone(),
 			package_id: package.clone(),
@@ -355,11 +435,7 @@ impl FsStore {
 				entries: BTreeMap::new(),
 			},
 			current_file: None,
-		};
-
-		fetch(&mut storer).await?;
-
-		Ok(storer.commit().await?)
+		}
 	}
 }
 
@@ -432,7 +508,7 @@ impl CasPackageStorer {
 		Ok(file)
 	}
 
-	async fn commit(mut self) -> io::Result<Box<dyn PackageTree>> {
+	async fn commit(mut self, checksum: Option<Hash>) -> io::Result<Box<dyn PackageTree>> {
 		if let Some(leftover) = self.flush_current().await? {
 			drop(leftover);
 			match tokio::fs::remove_file(&self.tmp_file_path).await {
@@ -443,7 +519,7 @@ impl CasPackageStorer {
 		}
 
 		self.store
-			.cache_layout(&self.package_id, &self.manifest)
+			.cache_layout(&self.package_id, &self.manifest, checksum)
 			.await
 			.map_err(io::Error::other)?;
 
@@ -763,7 +839,7 @@ impl FsStore {
 		inspect: impl Future<Output = anyhow::Result<InspectResult>>,
 	) -> Result<InspectResult, SourceError> {
 		self.migrate().await?;
-		if let Some(inspect_result) = self.get_cached_inspect(package_id).await? {
+		if let (Some(inspect_result), _) = self.get_cached_inspect(package_id).await? {
 			tracing::debug!("cache hit");
 			return Ok(inspect_result);
 		}
@@ -771,9 +847,39 @@ impl FsStore {
 		tracing::debug!("cache miss");
 
 		let inspect_result = inspect.await?;
-		self.cache_inspect(package_id, &inspect_result)
+		self.cache_inspect(package_id, &inspect_result, None)
 			.await
 			.context("failed to cache InspectResult")?;
+		Ok(inspect_result)
+	}
+
+	pub(crate) async fn cached_inspect_archive(
+		&self,
+		package_id: &PackageId,
+		security: &mut DependencySecurityData,
+		inspect: impl AsyncFnOnce(
+			DependencySecurityData,
+		) -> anyhow::Result<(InspectResult, DependencySecurityData)>,
+	) -> Result<InspectResult, SourceError> {
+		self.migrate().await?;
+		let (cached, checksum) = self.get_cached_inspect(package_id).await?;
+		if let Some(checksum) = checksum {
+			verify_checksum(package_id, security.checksum, checksum)?;
+		}
+		security.checksum = security.checksum.or(checksum);
+
+		if let Some(inspect_result) = cached {
+			tracing::debug!("cache hit");
+			return Ok(inspect_result);
+		}
+
+		tracing::debug!("cache miss");
+
+		let (inspect_result, actual) = inspect(security.clone()).await?;
+		self.cache_inspect(package_id, &inspect_result, actual.checksum)
+			.await
+			.context("failed to cache InspectResult")?;
+		*security = actual;
 		Ok(inspect_result)
 	}
 
@@ -794,7 +900,9 @@ impl FsStore {
 				let (package_id, inspect_result) = result?;
 
 				if let Some(inspect_result) = inspect_result.as_ref() {
-					store.cache_inspect(&package_id, inspect_result).await?;
+					store
+						.cache_inspect(&package_id, inspect_result, None)
+						.await?;
 				}
 
 				Ok((package_id, inspect_result))

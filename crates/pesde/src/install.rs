@@ -138,7 +138,7 @@ impl Project {
 	)]
 	pub async fn install<Reporter>(
 		&self,
-		resolution: &Resolution,
+		resolution: &mut Resolution,
 		options: InstallOptions<Reporter>,
 	) -> Result<()>
 	where
@@ -319,7 +319,9 @@ impl Project {
 
 				let reporter = reporter.clone();
 
-				let structure = resolution.graph[&package_id].structure.clone();
+				let node = &resolution.graph[&package_id];
+				let structure = node.structure.clone();
+				let mut security = node.security.clone();
 
 				let project = self.clone();
 
@@ -336,7 +338,7 @@ impl Project {
 						Some(structure) => structure,
 						None => {
 							source
-								.inspect(&package_id)
+								.inspect(&package_id, &mut security)
 								.await
 								.map_err(Error::source)?
 								.structure
@@ -374,7 +376,7 @@ impl Project {
 						);
 
 						let tree = source
-							.tree(&package_id, progress_reporter)
+							.tree(&package_id, &mut security, progress_reporter)
 							.await
 							.map_err(Error::source)?;
 
@@ -413,7 +415,11 @@ impl Project {
 						used_by.extend(needing_install);
 					}
 
-					Ok((package_id, InstalledPackage { used_by, structure }))
+					Ok((
+						package_id,
+						security,
+						InstalledPackage { used_by, structure },
+					))
 				}
 				.instrument(span)
 			})
@@ -421,7 +427,8 @@ impl Project {
 
 		let mut installed_packages = HashMap::<PackageId, InstalledPackage>::new();
 		while let Some(task) = tasks.join_next().await {
-			let (id, installed) = task.unwrap()?;
+			let (id, security, installed) = task.unwrap()?;
+			resolution.graph.get_mut(&id).unwrap().security = security;
 			installed_packages.insert(id, installed);
 		}
 

@@ -12,6 +12,7 @@ use futures::AsyncWriteExt as _;
 use futures::StreamExt as _;
 use futures::stream;
 use pesde::__private::str_as_fs_safe;
+use pesde::DependencySecurityData;
 use pesde::Url;
 use pesde::link::PackageStructure;
 use pesde::registry::manifest::Alias;
@@ -40,6 +41,7 @@ use tracing::instrument;
 use crate::cli::dirs::cache_dir;
 use crate::cli::dirs::cache_dir_tmp;
 use crate::cli::impls::source::NetworkAccess;
+use crate::cli::impls::source::checksum_archive;
 use crate::cli::impls::source::git_index::RefreshOptions;
 use crate::cli::impls::source::git_index::read_file;
 use crate::cli::impls::source::git_index::refresh_git_repo;
@@ -193,17 +195,23 @@ impl PackageSource for IndexWallyPackageSource {
 	async fn tree(
 		&self,
 		package_id: &PackageId,
+		security: &mut DependencySecurityData,
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
 	) -> Result<Box<dyn PackageTree>, SourceError> {
 		self.store
-			.get_or_fetch(package_id, &*reporter, async |to| {
-				self.fetch(package_id, reporter.clone(), to).await
+			.get_or_fetch_archive(package_id, &*reporter, security, async |expected, to| {
+				self.fetch(package_id, &expected, reporter.clone(), to)
+					.await
 			})
 			.await
 	}
 
 	#[instrument(skip(self), level = "debug")]
-	async fn inspect(&self, package_id: &PackageId) -> Result<InspectResult, SourceError> {
+	async fn inspect(
+		&self,
+		package_id: &PackageId,
+		_: &mut DependencySecurityData,
+	) -> Result<InspectResult, SourceError> {
 		self.store
 			.cached_inspect(package_id, async {
 				let PackageId::Wally(_, name, version) = package_id else {
@@ -231,9 +239,10 @@ impl IndexWallyPackageSource {
 	async fn fetch(
 		&self,
 		package_id: &PackageId,
+		expected: &DependencySecurityData,
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
 		to: &mut CasPackageStorer,
-	) -> anyhow::Result<()> {
+	) -> anyhow::Result<DependencySecurityData> {
 		let PackageId::Wally(_, name, version) = package_id else {
 			anyhow::bail!("invalid package id for index wally source: {package_id}");
 		};
@@ -266,6 +275,7 @@ impl IndexWallyPackageSource {
 			.read_to_end(&mut archive_bytes)
 			.await
 			.context("failed to read archive bytes")?;
+		let checksum = checksum_archive(package_id, expected.checksum, &archive_bytes)?;
 
 		let mut archive = async_zip::tokio::read::seek::ZipFileReader::with_tokio(
 			std::io::Cursor::new(archive_bytes),
@@ -303,7 +313,9 @@ impl IndexWallyPackageSource {
 			}
 		}
 
-		Ok(())
+		Ok(DependencySecurityData {
+			checksum: Some(checksum),
+		})
 	}
 }
 

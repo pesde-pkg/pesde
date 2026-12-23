@@ -31,25 +31,21 @@ async fn get_lockfile_internal(
 	locked: bool,
 	use_lockfile: bool,
 ) -> anyhow::Result<(Option<Resolution>, Resolution)> {
-	let old_lockfile = if use_lockfile {
-		match project.workspace().deser_lockfile().await {
-			Ok(lockfile) => Some(lockfile),
-			Err(e)
-				if let pesde::ErrorKind::Vfs(_, e) = e.inner()
-					&& e.kind() == std::io::ErrorKind::NotFound =>
-			{
-				None
-			}
-			Err(e) => {
-				return Err(e.into());
-			}
+	let old_lockfile = match project.workspace().deser_lockfile().await {
+		Ok(lockfile) => Some(lockfile),
+		Err(e)
+			if let pesde::ErrorKind::Vfs(_, e) = e.inner()
+				&& e.kind() == std::io::ErrorKind::NotFound =>
+		{
+			None
 		}
-	} else {
-		None
+		Err(e) => {
+			return Err(e.into());
+		}
 	};
 
 	let (new_lockfile, updated) = project
-		.solve(old_lockfile.as_ref())
+		.solve(old_lockfile.as_ref(), use_lockfile)
 		.await
 		.context("failed to build dependency graph")?;
 
@@ -60,7 +56,7 @@ async fn get_lockfile_internal(
 		);
 	}
 
-	Ok((old_lockfile, new_lockfile))
+	Ok((old_lockfile.filter(|_| use_lockfile), new_lockfile))
 }
 
 pub async fn get_lockfile(project: &Project) -> anyhow::Result<Resolution> {
@@ -86,7 +82,7 @@ pub async fn install(options: &CliInstallOptions, project: &Project) -> anyhow::
 			root_progress.reset();
 			root_progress.set_message("resolve");
 
-			let (old_lockfile, new_lockfile) =
+			let (old_lockfile, mut new_lockfile) =
 				get_lockfile_internal(project, options.locked, options.use_lockfile).await?;
 
 			// #[expect(deprecated)]
@@ -145,7 +141,7 @@ pub async fn install(options: &CliInstallOptions, project: &Project) -> anyhow::
 
 				project
 					.install(
-						&new_lockfile,
+						&mut new_lockfile,
 						InstallOptions::<CliReporter>::new()
 							.reporter(reporter)
 							.install_dependencies_mode(options.install_dependencies_mode)

@@ -10,6 +10,8 @@ use futures::AsyncWriteExt as _;
 use futures::StreamExt as _;
 use futures::TryStreamExt as _;
 use itertools::Either;
+use pesde::DependencySecurityData;
+use pesde::MANIFEST_FILE_NAME;
 use pesde::link::PackageStructure;
 use pesde::registry::LocalNameId;
 use pesde::registry::PackageName;
@@ -35,6 +37,7 @@ use tokio::sync::OnceCell;
 use tokio::sync::SetOnce;
 use tracing::instrument;
 
+use crate::cli::impls::source::verify_checksum;
 use crate::cli::impls::store::CasPackageStorer;
 use crate::cli::impls::store::FsStore;
 use crate::cli::registry::RegistryClient;
@@ -240,30 +243,39 @@ impl PackageSource for RegistryPesdePackageSource {
 	async fn tree(
 		&self,
 		package_id: &PackageId,
+		security: &mut DependencySecurityData,
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
 	) -> Result<Box<dyn PackageTree>, SourceError> {
 		self.store
-			.get_or_fetch(package_id, &*reporter, async |to| {
-				self.fetch(package_id, reporter.clone(), to).await
+			.get_or_fetch_archive(package_id, &*reporter, security, async |expected, to| {
+				self.fetch(package_id, &expected, reporter.clone(), to)
+					.await
 			})
 			.await
 	}
 
 	#[instrument(skip(self), level = "debug")]
-	async fn inspect(&self, package_id: &PackageId) -> Result<InspectResult, SourceError> {
+	async fn inspect(
+		&self,
+		package_id: &PackageId,
+		security: &mut DependencySecurityData,
+	) -> Result<InspectResult, SourceError> {
 		self.store
-			.cached_inspect(package_id, async {
+			.cached_inspect_archive(package_id, security, async |expected| {
 				let PackageId::Pesde(outer_registry, name, version) = package_id else {
 					anyhow::bail!("invalid package id for registry pesde source: {package_id}");
 				};
 
-				let manifest_hash = self
-					.get_from_package_version(name, version, |value| value.manifest_hash)
+				let (manifest_hash, archive_hash) = self
+					.get_from_package_version(name, version, |value| {
+						(value.manifest_hash, value.archive_hash)
+					})
 					.await?;
+				verify_checksum(package_id, expected.checksum, archive_hash)?;
 				let manifest_contents = self.client.blob(&manifest_hash).await?;
 				let manifest: ResolvedManifest = toml::from_slice(&manifest_contents)?;
 
-				Ok(InspectResult {
+				let inspect = InspectResult {
 					structure: PackageStructure::Pesde {
 						exports: manifest.exports,
 						config: manifest.config_luau,
@@ -298,7 +310,13 @@ impl PackageSource for RegistryPesdePackageSource {
 							(name, (spec, ty))
 						})
 						.collect(),
-				})
+				};
+
+				let security = DependencySecurityData {
+					checksum: Some(archive_hash),
+				};
+
+				Ok((inspect, security))
 			})
 			.await
 	}
@@ -309,16 +327,20 @@ impl RegistryPesdePackageSource {
 	async fn fetch(
 		&self,
 		package_id: &PackageId,
+		expected: &DependencySecurityData,
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
 		to: &mut CasPackageStorer,
-	) -> anyhow::Result<()> {
+	) -> anyhow::Result<DependencySecurityData> {
 		let PackageId::Pesde(_, name, version) = package_id else {
 			anyhow::bail!("invalid package id for registry pesde source: {package_id}");
 		};
 
-		let archive_hash = self
-			.get_from_package_version(name, version, |value| value.archive_hash)
+		let (manifest_hash, archive_hash) = self
+			.get_from_package_version(name, version, |value| {
+				(value.manifest_hash, value.archive_hash)
+			})
 			.await?;
+		verify_checksum(package_id, expected.checksum, archive_hash)?;
 		let archive_bytes = self
 			.client
 			.blob_with_reporter(&archive_hash, reporter)
@@ -336,6 +358,7 @@ impl RegistryPesdePackageSource {
 		}
 
 		let mut buf = vec![0; 8 * 1024];
+		let mut has_manifest = false;
 
 		for index in 0..archive.file().entries().len() {
 			let entry = archive.file().entries().get(index).unwrap();
@@ -351,6 +374,13 @@ impl RegistryPesdePackageSource {
 				continue;
 			}
 
+			let mut manifest_hasher =
+				(entry_name == MANIFEST_FILE_NAME).then(|| manifest_hash.algorithm().hasher());
+
+			if has_manifest && manifest_hasher.is_some() {
+				anyhow::bail!("zip archive for package `{package_id}` has multiple manifests");
+			}
+
 			let size_hint = entry.uncompressed_size();
 			let file = to.file_at(path.clone().into(), size_hint).await?;
 
@@ -359,13 +389,31 @@ impl RegistryPesdePackageSource {
 				&& n > 0
 			{
 				file.write_all(&buf[..n]).await?;
+				if let Some(hasher) = &mut manifest_hasher {
+					hasher.update(&buf[..n]);
+				}
 			}
 
 			if entry_reader.compute_hash() != entry_reader.entry().crc32() {
 				anyhow::bail!("hash mismatch for file `{path}` in package `{package_id}`");
 			}
+
+			if let Some(hasher) = manifest_hasher {
+				anyhow::ensure!(
+					hasher.finalize() == manifest_hash,
+					"manifest in archive of package `{package_id}` differs from the registry's"
+				);
+				has_manifest = true;
+			}
 		}
 
-		Ok(())
+		anyhow::ensure!(
+			has_manifest,
+			"archive of package `{package_id}` has no manifest"
+		);
+
+		Ok(DependencySecurityData {
+			checksum: Some(archive_hash),
+		})
 	}
 }

@@ -7,6 +7,7 @@ use futures::AsyncWriteExt as _;
 use futures::StreamExt as _;
 use futures::stream;
 use pesde::__private::str_as_fs_safe;
+use pesde::DependencySecurityData;
 use pesde::Url;
 use pesde::reporters::DownloadProgressReporter;
 use pesde::source::DependencySpecifier;
@@ -198,6 +199,7 @@ impl PackageSource for GixGitPackageSource {
 	async fn tree(
 		&self,
 		package_id: &PackageId,
+		_: &mut DependencySecurityData,
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
 	) -> Result<Box<dyn PackageTree>, SourceError> {
 		self.store
@@ -208,7 +210,11 @@ impl PackageSource for GixGitPackageSource {
 	}
 
 	#[instrument(skip(self), level = "debug")]
-	async fn inspect(&self, package_id: &PackageId) -> Result<InspectResult, SourceError> {
+	async fn inspect(
+		&self,
+		package_id: &PackageId,
+		_: &mut DependencySecurityData,
+	) -> Result<InspectResult, SourceError> {
 		self.store
 			.cached_inspect(package_id, async {
 				let checkout = self.locate(package_id).await?;

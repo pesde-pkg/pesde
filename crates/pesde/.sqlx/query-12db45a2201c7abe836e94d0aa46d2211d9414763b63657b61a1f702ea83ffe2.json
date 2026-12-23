@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT layout, checksum AS \"checksum?: sqlx::types::Text<Hash>\" FROM package_cache WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "layout",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "package_cache",
+            "name": "layout"
+          }
+        }
+      },
+      {
+        "name": "checksum?: sqlx::types::Text<Hash>",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "package_cache",
+            "name": "checksum"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "12db45a2201c7abe836e94d0aa46d2211d9414763b63657b61a1f702ea83ffe2"
+}
