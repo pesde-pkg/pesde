@@ -334,13 +334,11 @@ pub mod __private {
 
 	#[must_use]
 	pub fn key_data_to_public_key(key_data: &ssh_key::public::KeyData) -> Option<PublicKey> {
-		use ssh_key::encoding::Encode as _;
 		match key_data {
 			ssh_key::public::KeyData::MlDsa87P384(key) => {
-				let ssh_bytes = key.encode_vec().ok()?;
 				let mut data = [0; 2592 + 97];
-				data[0..2592].copy_from_slice(&ssh_bytes[4..2592 + 4]);
-				data[2592..].copy_from_slice(&ssh_bytes[2592 + 4 + 4..]);
+				data[0..2592].copy_from_slice(key.mldsa());
+				data[2592..].copy_from_slice(key.p384().as_bytes());
 				PublicKey::new(PublicKeyAlgorithm::MlDsa87P384, data)
 			}
 			ssh_key::public::KeyData::MlDsa44Ed25519(key) => {

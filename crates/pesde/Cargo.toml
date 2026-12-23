@@ -76,7 +76,7 @@ fast32 = { version = "1.0.3", default-features = false }
 blake3 = { version = "1.8.9", default-features = false, features = ["std"] }
 
 signature = { version = "3.0.0", default-features = false }
-ssh-key = { version = "0.7.0", default-features = false, features = [
+ssh-key = { version = "0.7.1", default-features = false, features = [
     "std",
     "mldsa87-p384",
     "mldsa44-ed25519",
