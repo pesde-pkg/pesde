@@ -348,3 +348,52 @@ pub mod __private {
 		}
 	}
 }
+
+#[cfg(test)]
+mod test {
+	use crate::signature::__private::PublicKeyExt as _;
+
+	use super::*;
+
+	const OPENSSH_1_MLDSA44_ED25519: &str = include_str!("../tests/keys/openssh/1_mldsa44_ed25519");
+	const OPENSSH_1_MLDSA44_ED25519_PUB: &str =
+		include_str!("../tests/keys/openssh/1_mldsa44_ed25519.pub");
+
+	const OPENSSH_1_MLDSA87_P384: &str = include_str!("../tests/keys/openssh/1_mldsa87_p384");
+	const OPENSSH_1_MLDSA87_P384_PUB: &str =
+		include_str!("../tests/keys/openssh/1_mldsa87_p384.pub");
+
+	#[test]
+	fn test_public_key_parse() {
+		for (prv_key, pub_key, algorithm) in [
+			(
+				OPENSSH_1_MLDSA44_ED25519,
+				OPENSSH_1_MLDSA44_ED25519_PUB,
+				PublicKeyAlgorithm::MlDsa44Ed25519,
+			),
+			(
+				OPENSSH_1_MLDSA87_P384,
+				OPENSSH_1_MLDSA87_P384_PUB,
+				PublicKeyAlgorithm::MlDsa87P384,
+			),
+		] {
+			let prv_key = ssh_key::PrivateKey::from_openssh(prv_key).unwrap();
+			let pub_key = ssh_key::PublicKey::from_openssh(pub_key).unwrap();
+
+			let pesde_key =
+				super::__private::key_data_to_public_key(prv_key.public_key().key_data()).unwrap();
+
+			assert_eq!(pesde_key.algorithm(), algorithm);
+			assert_eq!(
+				pesde_key,
+				super::__private::key_data_to_public_key(pub_key.key_data()).unwrap()
+			);
+			assert_eq!(pesde_key.as_key_data().as_ref(), Some(pub_key.key_data()));
+
+			assert_eq!(
+				PublicKey::from_str(&pesde_key.to_string()).ok().as_ref(),
+				Some(&pesde_key)
+			);
+		}
+	}
+}
