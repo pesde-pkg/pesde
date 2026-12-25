@@ -113,6 +113,7 @@ pub(crate) async fn find_project(root: &Path, cwd: &Path) -> anyhow::Result<(Pat
 			workspace: Workspace,
 		}
 
+		buf.clear();
 		let len = manifest_file.read_to_end(buf).await?;
 		let manifest: WorkspaceOnlyManifest = toml::from_slice(&buf[..len])?;
 

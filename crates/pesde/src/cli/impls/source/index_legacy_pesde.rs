@@ -36,6 +36,7 @@ use pesde::source::SourceError;
 use pesde::source::WallyDependencySpecifier;
 use pesde::tree::PackageTree;
 use pesde::vfs::VfsPath;
+use pesde::vfs::glob::VfsGlobset;
 use reqwest::header::ACCEPT;
 use reqwest::header::ACCEPT_ENCODING;
 use reqwest::header::AUTHORIZATION;
@@ -530,6 +531,8 @@ struct LegacyPesdeWorkspaceDependencySpecifier {
 #[derive(Debug, Deserialize)]
 pub struct LegacyPesdeManifest {
 	pub target: Target,
+	#[serde(default)]
+	pub(crate) includes: VfsGlobset,
 	#[serde(default)]
 	indices: BTreeMap<Box<str>, Url>,
 	#[serde(default)]

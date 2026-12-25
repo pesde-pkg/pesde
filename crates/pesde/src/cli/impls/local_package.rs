@@ -1,6 +1,8 @@
 #![expect(deprecated)]
+use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::Context as _;
 use pesde::__private::parse_manifest;
@@ -10,6 +12,9 @@ use pesde::Manifest;
 use pesde::link::PackageStructure;
 use pesde::source::InspectResult;
 use pesde::source::PackageId;
+use pesde::tree::included_paths;
+use pesde::vfs::Vfs;
+use pesde::vfs::VfsPath;
 use serde::Deserialize as _;
 
 use crate::cli::impls::source::index_legacy_pesde::LegacyPesdeManifest;
@@ -62,6 +67,28 @@ impl LocalPackage {
 				Ok(inspect)
 			}
 		}
+	}
+
+	pub async fn included_paths(
+		&self,
+		package_id: &PackageId,
+		vfs: Arc<dyn Vfs>,
+	) -> anyhow::Result<HashSet<VfsPath>> {
+		let root = VfsPath::root();
+
+		Ok(match self.detect_manifest(package_id).await? {
+			DetectedManifest::Pesde(manifest) => {
+				included_paths(vfs, &root, &manifest.includes).await?
+			}
+			DetectedManifest::LegacyPesde(manifest) => {
+				if manifest.includes.is_empty() {
+					HashSet::new()
+				} else {
+					included_paths(vfs, &root, &manifest.includes).await?
+				}
+			}
+			DetectedManifest::Wally(manifest) => manifest.included_paths(vfs).await?,
+		})
 	}
 
 	async fn detect_manifest(&self, package_id: &PackageId) -> anyhow::Result<DetectedManifest> {

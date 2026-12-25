@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::io::BufRead as _;
+use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::LazyLock;
@@ -10,7 +12,11 @@ use async_trait::async_trait;
 use futures::AsyncReadExt as _;
 use futures::AsyncWriteExt as _;
 use futures::StreamExt as _;
+use futures::TryStreamExt as _;
 use futures::stream;
+use globset::Glob;
+use globset::GlobSet;
+use globset::GlobSetBuilder;
 use pesde::__private::str_as_fs_safe;
 use pesde::DependencySecurityData;
 use pesde::Url;
@@ -30,6 +36,7 @@ use pesde::source::SourceError;
 use pesde::source::SourceId;
 use pesde::source::WallyDependencySpecifier;
 use pesde::tree::PackageTree;
+use pesde::vfs::Vfs;
 use pesde::vfs::VfsPath;
 use reqwest::header::AUTHORIZATION;
 use serde::Deserialize;
@@ -359,6 +366,24 @@ pub(crate) enum WallyRealm {
 	Server,
 }
 
+const WALLY_EXCLUDED_GLOBS: &[&str] = &[
+	".*",
+	"wally.lock",
+	"Packages",
+	"ServerPackages",
+	"DevPackages",
+];
+
+fn build_glob_set<'a>(patterns: impl Iterator<Item = &'a str>) -> anyhow::Result<GlobSet> {
+	let mut builder = GlobSetBuilder::new();
+
+	for pattern in patterns {
+		builder.add(Glob::new(pattern).with_context(|| format!("invalid wally glob `{pattern}`"))?);
+	}
+
+	builder.build().context("failed to build wally glob set")
+}
+
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) struct WallyPackage {
@@ -367,6 +392,10 @@ pub(crate) struct WallyPackage {
 	#[serde(rename = "registry")]
 	index: Url,
 	realm: WallyRealm,
+	#[serde(default)]
+	include: Vec<Box<str>>,
+	#[serde(default)]
+	exclude: Vec<Box<str>>,
 }
 
 fn deserialize_specifiers<'de, D: Deserializer<'de>>(
@@ -451,6 +480,49 @@ pub(crate) struct WallyManifest {
 }
 
 impl WallyManifest {
+	pub(crate) async fn included_paths(
+		&self,
+		vfs: Arc<dyn Vfs>,
+	) -> anyhow::Result<HashSet<VfsPath>> {
+		if self.package.include.is_empty() && self.package.exclude.is_empty() {
+			return Ok(HashSet::new());
+		}
+
+		let include = build_glob_set(self.package.include.iter().map(Deref::deref))?;
+		let exclude = build_glob_set(
+			self.package
+				.exclude
+				.iter()
+				.map(Deref::deref)
+				.chain(WALLY_EXCLUDED_GLOBS.iter().copied()),
+		)?;
+
+		let mut paths = HashSet::from(["wally.toml".parse().unwrap()]);
+		let mut stack = vec![VfsPath::root()];
+
+		while let Some(dir) = stack.pop() {
+			let mut entries = vfs.clone().read_dir(dir.clone());
+
+			while let Some(entry) = entries.try_next().await? {
+				if &*entry.name == ".git" {
+					continue;
+				}
+
+				let path = dir.join(&entry.name);
+				if !include.is_match(&*path) && exclude.is_match(&*path) {
+					continue;
+				}
+
+				if entry.is_dir {
+					stack.push(path.clone());
+				}
+				paths.insert(path);
+			}
+		}
+
+		Ok(paths)
+	}
+
 	pub(crate) fn into_inspect_parts(self) -> anyhow::Result<(Version, InspectResult)> {
 		let iter = self
 			.dependencies

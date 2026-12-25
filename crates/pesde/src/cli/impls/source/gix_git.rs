@@ -18,6 +18,7 @@ use pesde::source::PackageSource;
 use pesde::source::ResolveResult;
 use pesde::source::SourceError;
 use pesde::tree::PackageTree;
+use pesde::vfs::Vfs;
 use pesde::vfs::VfsPath;
 use tokio::io::AsyncReadExt as _;
 use tokio::task::spawn_blocking;
@@ -30,6 +31,7 @@ use crate::cli::impls::source::git_index::RefreshOptions;
 use crate::cli::impls::source::git_index::refresh_git_repo;
 use crate::cli::impls::store::CasPackageStorer;
 use crate::cli::impls::store::FsStore;
+use crate::cli::impls::vfs::FsVfs;
 
 pub struct GixGitPackageSource {
 	repo_url: Url,
@@ -244,6 +246,12 @@ impl GixGitPackageSource {
 			.join(&**checkout.package.importer);
 
 		let result = async {
+			let vfs: Arc<dyn Vfs> = Arc::new(FsVfs {
+				cas_dir: self.store.cas_dir().into(),
+				project_dir: package_dir.clone().into(),
+			});
+			let included = checkout.package.included_paths(package_id, vfs).await?;
+
 			let mut buf = vec![0; 8 * 1024];
 			let mut stack = vec![VfsPath::root()];
 
@@ -281,9 +289,15 @@ impl GixGitPackageSource {
 
 					#[expect(clippy::filetype_is_file)]
 					if file_type.is_dir() {
-						to.directory_at(path.clone());
+						if included.is_empty() || included.contains(&path) {
+							to.directory_at(path.clone());
+						}
 						stack.push(path);
 					} else if file_type.is_file() {
+						if !included.is_empty() && !included.contains(&path) {
+							continue;
+						}
+
 						let mut source = tokio::fs::File::open(&entry_path)
 							.await
 							.with_context(|| format!("error opening {}", entry_path.display()))?;

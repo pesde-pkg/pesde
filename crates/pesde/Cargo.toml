@@ -50,6 +50,7 @@ bin = [
     "dep:inquire",
     "dep:bytes",
     "dep:faster-hex",
+    "dep:globset",
 
     "dep:windows",
 ]
@@ -170,6 +171,7 @@ bytes = { version = "1.12.2", default-features = false, optional = true, feature
 faster-hex = { version = "2.1.0", default-features = false, optional = true, features = [
     "std",
 ] }
+globset = { version = "0.4.18", default-features = false, optional = true }
 
 [dev-dependencies]
 

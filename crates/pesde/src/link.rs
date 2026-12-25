@@ -636,7 +636,9 @@ impl PackageStructure {
 	pub const fn place_filter(&self) -> PlaceFilter {
 		match self {
 			Self::Wally { .. } => const { PlaceFilter::new(&[], &[]) },
-			Self::Pesde { .. } => const { PlaceFilter::new(&["pesde"], &[".config.luau"]) },
+			Self::Pesde { .. } => {
+				const { PlaceFilter::new(&["pesde"], &[".config.luau", "default.project.json"]) }
+			}
 			Self::LegacyPesde { .. } => {
 				const {
 					PlaceFilter::new(
@@ -648,7 +650,7 @@ impl PackageStructure {
 								TargetKind::Luau.packages_dir(),
 							]
 						},
-						&[],
+						&["default.project.json"],
 					)
 				}
 			}

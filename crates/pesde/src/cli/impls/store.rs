@@ -61,6 +61,10 @@ pub struct FsStore {
 }
 
 impl FsStore {
+	pub(crate) fn cas_dir(&self) -> &Path {
+		&self.vfs.cas_dir
+	}
+
 	pub fn new(vfs: Arc<FsVfs>) -> Self {
 		let options = sqlx::sqlite::SqliteConnectOptions::new()
 			.create_if_missing(true)

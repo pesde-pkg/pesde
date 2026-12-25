@@ -17,6 +17,7 @@ use crate::source::ResolveResult;
 use crate::source::SourceError;
 use crate::tree::DirectoryTree;
 use crate::tree::PackageTree;
+use crate::tree::included_paths;
 
 pub struct WorkspacePackageSource {
 	workspace: Workspace,
@@ -70,12 +71,19 @@ impl PackageSource for WorkspacePackageSource {
 			return Err(format!("invalid package id for workspace source: {package_id}").into());
 		};
 
+		let manifest = self
+			.workspace
+			.clone()
+			.member(importer.clone())
+			.deser_manifest()
+			.await?;
+		let included = included_paths(self.workspace.vfs(), importer, &manifest.includes).await?;
+
 		reporter.report_done();
 
-		Ok(Box::new(DirectoryTree::new(
-			self.workspace.vfs(),
-			(**importer).clone(),
-		)))
+		Ok(Box::new(
+			DirectoryTree::new(self.workspace.vfs(), (**importer).clone()).with_included(included),
+		))
 	}
 
 	async fn inspect(

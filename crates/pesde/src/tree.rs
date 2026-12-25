@@ -1,11 +1,35 @@
+use std::collections::HashSet;
 use std::io;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use futures::TryStreamExt as _;
 
+use crate::MANIFEST_FILE_NAME;
+use crate::Result;
 use crate::vfs::Vfs;
 use crate::vfs::VfsPath;
+use crate::vfs::glob::VfsGlobset;
+use crate::vfs::glob::VfsGlobsetVfs;
+
+#[doc(hidden)]
+pub async fn included_paths(
+	vfs: impl VfsGlobsetVfs,
+	root: &VfsPath,
+	includes: &VfsGlobset,
+) -> Result<HashSet<VfsPath>> {
+	let mut paths = HashSet::from([MANIFEST_FILE_NAME.parse().unwrap()]);
+
+	let matches = includes.matches(vfs, root);
+	let mut matches = std::pin::pin!(matches);
+	while let Some(path) = matches.try_next().await? {
+		let relative = path.strip_prefix(&**root).unwrap_or(&path);
+		let relative = relative.strip_prefix('/').unwrap_or(relative);
+		paths.insert(relative.parse().unwrap());
+	}
+
+	Ok(paths)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Intent {
@@ -56,11 +80,21 @@ impl PlaceFilter {
 pub(crate) struct DirectoryTree {
 	vfs: Arc<dyn Vfs>,
 	dir: VfsPath,
+	included: Arc<HashSet<VfsPath>>,
 }
 
 impl DirectoryTree {
 	pub(crate) fn new(vfs: Arc<dyn Vfs>, dir: VfsPath) -> Self {
-		Self { vfs, dir }
+		Self {
+			vfs,
+			dir,
+			included: Default::default(),
+		}
+	}
+
+	pub(crate) fn with_included(mut self, included: HashSet<VfsPath>) -> Self {
+		self.included = Arc::new(included);
+		self
 	}
 
 	pub(crate) fn dir(&self) -> &VfsPath {
@@ -94,6 +128,10 @@ impl PackageTree for DirectoryTree {
 
 				if entry.is_dir {
 					stack.push(path);
+					continue;
+				}
+
+				if !self.included.is_empty() && !self.included.contains(&path) {
 					continue;
 				}
 
