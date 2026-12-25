@@ -69,10 +69,14 @@
             };
           };
 
+          pesde = cargoNix.workspaceMembers.pesde.build.overrideAttrs {
+            env.CARGO_BIN_NAME = "pesde";
+          };
           registry = cargoNix.workspaceMembers."pesde-registry".build;
         in
         {
-          inherit registry;
+          default = pesde;
+          inherit pesde registry;
         }
         // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           registry-image = pkgs.dockerTools.buildLayeredImage {
