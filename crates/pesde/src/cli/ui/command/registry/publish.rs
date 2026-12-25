@@ -195,11 +195,12 @@ impl PublishCommand {
 			let relative_path = path
 				.strip_prefix::<&str>(member.importer())
 				.with_context(|| format!("failed to strip prefix from path {path}"))?;
+			let relative_path = relative_path.strip_prefix('/').unwrap_or(relative_path);
 
 			lib_export.take_if(|x| x.as_bytes() == relative_path.as_bytes());
 			bin_exports.take_if(|x| x.as_bytes() == relative_path.as_bytes());
 
-			let fs_path = vfs.project_dir.join::<&str>(member.importer()).join(&path);
+			let fs_path = vfs.project_dir.join(&path);
 
 			let metadata = tokio::fs::symlink_metadata(&fs_path)
 				.await
