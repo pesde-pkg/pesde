@@ -20,8 +20,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - String requires are now always used, even for Wally packages by @daimond113
     - This is possible because luau-lsp started using the sourcemap for string
     requires
-    - In line with string requires, the `place` key of the manifest has been renamed
-    to `absolute_paths` and is now used for building string requires
 - The CAS has been restructured and now has support for versioning by @daimond113
     - Users are advised to manually delete their CASes before updating
 - The `init` alias has been reserved to avoid confusions with Luau's require
@@ -31,7 +29,8 @@ module paths by @daimond113
 - Drop `build_files` ([RFC](https://github.com/pesde-pkg/pesde/issues/57)) by @daimond113
 - Remove pesde-managed script inheritance by @daimond113
 - Remove scripts packages by @daimond113
-- Remove workspace packages, use the FS package source instead by @daimond113
+- Path packages have been removed due to ambiguity, use workspaces or other
+sources such as Git instead by @daimond113
 - Remove toolchain management ([RFC](https://github.com/pesde-pkg/pesde/issues/65)) by @daimond113
 - Path dependencies have been removed due to ambiguity, utilising Git or
 workspaces is recommended instead by @daimond113
