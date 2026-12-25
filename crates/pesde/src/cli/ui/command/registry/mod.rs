@@ -97,6 +97,8 @@ impl RegistryCommandContext {
 		);
 		eprintln!("visit the documentation of the registry protocol for more information");
 
+		eprintln!("ensure you mean to publish to `{}`", self.client().url());
+
 		eprintln!();
 
 		if !self.no_prompt {
