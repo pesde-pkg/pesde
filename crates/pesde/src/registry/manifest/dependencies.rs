@@ -16,7 +16,7 @@ pub const MAX_VERSION_REQ_LEN: usize = 255;
 /// some dev dependencies, e.g. for reverse dependencies, but not all of them.
 /// This is the best that can be done as path packages may very well not be published anywhere.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ResolvedDependencySpecifier {
 	Pesde {
 		name: PackageName,
