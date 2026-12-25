@@ -302,7 +302,7 @@ impl LinkVfs {
 					tracing::warn!("duplicate alias `{}` for {context}", entry.key());
 				}
 				std::collections::btree_map::Entry::Vacant(entry) => {
-					entry.insert(relative);
+					entry.insert(luau_style_path(&relative).into());
 				}
 			}
 		}
@@ -599,8 +599,18 @@ impl Shim {
 
 		format!(
 			"local module = require(\"{}\")\n{context}return module",
-			dir.diff(&self.require_path).escape_default()
+			luau_style_path(&dir.diff(&self.require_path)).escape_default()
 		)
+	}
+}
+
+fn luau_style_path(path: &str) -> &str {
+	if path == "init.luau" {
+		""
+	} else if let Some(path) = path.strip_suffix("/init.luau") {
+		path
+	} else {
+		path.strip_suffix(".luau").unwrap_or(path)
 	}
 }
 
