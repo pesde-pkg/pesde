@@ -14,8 +14,8 @@ use crate::cli::ui::CommandContext;
 #[derive(Debug, Args)]
 pub struct RegistryCommand {
 	/// The source name (only pesde) or registry URL to work with. If not specified, the default registry will be used
-	#[arg(short, long)]
-	registry: Option<Box<str>>,
+	#[arg(short, long, default_value_t = "default".into())]
+	registry: Box<str>,
 
 	/// Whether to sign the operation without prompting for confirmation
 	#[arg(long)]
@@ -40,19 +40,15 @@ enum RegistrySubcommand {
 
 impl RegistryCommand {
 	pub async fn run(self, ctx: CommandContext) -> anyhow::Result<()> {
-		let registry = if let Some(registry) = self.registry {
-			if let Ok(url) = Url::from_str(&registry) {
-				url
-			} else {
-				let manifest = ctx.member().await?.deser_manifest().await?;
-				manifest
-					.registry_named(&registry)
-					.cloned()
-					.with_context(|| format!("registry `{registry}` not found in manifest"))?
-					.into_inner()
-			}
+		let registry = if let Ok(url) = Url::from_str(&self.registry) {
+			url
 		} else {
-			ctx.cli_config().await?.default_registry.clone()
+			let manifest = ctx.member().await?.deser_manifest().await?;
+			manifest
+				.registry_named(&self.registry)
+				.cloned()
+				.with_context(|| format!("registry `{}` not found in manifest", self.registry))?
+				.into_inner()
 		};
 
 		let ctx = RegistryCommandContext {

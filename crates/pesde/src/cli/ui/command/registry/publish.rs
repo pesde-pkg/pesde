@@ -28,6 +28,7 @@ use pesde::source::WorkspaceVersionSpecifier;
 use pesde::vfs::Vfs;
 use semver::VersionReq;
 use tokio::io::AsyncReadExt as _;
+use tokio::sync::OnceCell;
 
 use crate::cli::install::get_lockfile_locked;
 use crate::cli::registry::TreeUpdate;
@@ -65,7 +66,8 @@ impl PublishCommand {
 			anyhow::bail!("package has no exports defined in manifest");
 		};
 
-		let resolution = get_lockfile_locked(project).await?;
+		let resolution = OnceCell::new();
+		let resolution = || resolution.get_or_try_init(|| get_lockfile_locked(project));
 
 		let resolved_manifest = ResolvedManifest {
 			package: manifest.package.clone(),
@@ -103,6 +105,7 @@ impl PublishCommand {
 								WorkspaceVersionSpecifier::Concrete(req) => req.clone(),
 								WorkspaceVersionSpecifier::Wildcard => VersionReq::STAR,
 								spec => {
+									let resolution = resolution().await?;
 									let id = &resolution.importers[member.importer()].dependencies
 										[alias]
 										.0;

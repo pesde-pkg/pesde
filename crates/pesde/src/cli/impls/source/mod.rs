@@ -212,8 +212,7 @@ impl Registries {
 					network_access.reqwest,
 					network_access.network_concurrency,
 					network_access.authorization,
-				)
-				.await?;
+				);
 
 				anyhow::Ok(Arc::new(client))
 			})

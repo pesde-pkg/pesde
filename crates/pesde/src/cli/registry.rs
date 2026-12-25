@@ -26,6 +26,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::io::AsyncBufReadExt as _;
 use tokio::io::BufReader;
+use tokio::sync::OnceCell;
 use tokio::sync::Semaphore;
 use tokio::sync::SemaphorePermit;
 use tokio_util::io::StreamReader;
@@ -71,7 +72,7 @@ pub struct RegistryClient {
 	reqwest: reqwest::Client,
 	network_concurrency: Arc<Semaphore>,
 	authorization: Option<Box<[u8]>>,
-	api: UnderstoodApiVersion,
+	api: OnceCell<UnderstoodApiVersion>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,70 +83,78 @@ enum UnderstoodApiVersion {
 }
 
 impl RegistryClient {
-	pub async fn new(
+	pub fn new(
 		url: Url,
 		reqwest: reqwest::Client,
 		network_concurrency: Arc<Semaphore>,
 		authorization: Option<Box<[u8]>>,
-	) -> anyhow::Result<Self> {
-		let api_config: ApiConfig = {
-			let _permit = network_concurrency.acquire().await?;
-
-			let mut request = reqwest.request(Method::GET, format!("{}/api", rootless_url(&url)));
-			if let Some(authorization) = &authorization {
-				request = request.header(AUTHORIZATION, authorization.as_ref());
-			}
-
-			let response = request
-				.send()
-				.await
-				.context("failed to send request to registry")?;
-			let response = error_for_status_with_info(response).await?;
-
-			response
-				.json()
-				.await
-				.context("failed to parse response from registry")?
-		};
-
-		let api = std::range::RangeInclusive {
-			start: api_config.api_versions[0],
-			last: api_config.api_versions[1],
-		};
-		let api = api
-			.iter()
-			.rev()
-			.find_map(|v| match v {
-				2 => Some(UnderstoodApiVersion::V2),
-				_ => None,
-			})
-			.context("registry does not support any understood API versions")?;
-
-		Ok(Self {
+	) -> Self {
+		Self {
 			url,
 			reqwest,
 			network_concurrency,
 			authorization,
-			api,
-		})
+			api: OnceCell::new(),
+		}
+	}
+
+	async fn api(&self) -> anyhow::Result<UnderstoodApiVersion> {
+		Ok(*self
+			.api
+			.get_or_try_init(|| async {
+				let _permit = self.network_concurrency.acquire().await?;
+
+				let mut request = self
+					.reqwest
+					.request(Method::GET, format!("{}/api", rootless_url(&self.url)));
+				if let Some(authorization) = &self.authorization {
+					request = request.header(AUTHORIZATION, authorization.as_ref());
+				}
+
+				let response = request
+					.send()
+					.await
+					.context("failed to send request to registry")?;
+				let response = error_for_status_with_info(response).await?;
+
+				let api_config: ApiConfig = response
+					.json()
+					.await
+					.context("failed to parse response from registry")?;
+
+				let api = std::range::RangeInclusive {
+					start: api_config.api_versions[0],
+					last: api_config.api_versions[1],
+				};
+				api.iter()
+					.rev()
+					.find_map(|v| match v {
+						2 => Some(UnderstoodApiVersion::V2),
+						_ => None,
+					})
+					.context("registry does not support any understood API versions")
+			})
+			.await?)
 	}
 
 	pub fn url(&self) -> &Url {
 		&self.url
 	}
 
-	fn request<P: Display>(
+	async fn request<P: Display>(
 		&self,
 		method: Method,
 		path: impl FnOnce(UnderstoodApiVersion) -> P,
-	) -> RequestBuilder {
+	) -> anyhow::Result<RequestBuilder> {
+		let api = self.api().await?;
+
 		let url = format!(
 			"{}/api/v{}/{}",
 			rootless_url(&self.url),
-			match self.api {
+			match api {
 				UnderstoodApiVersion::V2 => 2u8,
 			},
-			path(self.api),
+			path(api),
 		);
 		let mut request = self.reqwest.request(method, url);
 
@@ -153,7 +162,7 @@ impl RegistryClient {
 			request = request.header(AUTHORIZATION, authorization.as_ref());
 		}
 
-		request
+		Ok(request)
 	}
 
 	async fn fetch_no_error(
@@ -185,12 +194,15 @@ impl RegistryClient {
 	) -> anyhow::Result<Option<LogHeadResponse<ScopeEntryPayload>>> {
 		// TODO: check transparency log consistency & inclusion proofs
 		let (_permit, response) = self
-			.fetch_no_error(self.request(Method::GET, |api| match api {
-				UnderstoodApiVersion::V2 => format!(
-					"scope/{}/log/head",
-					url_component_encode(&scope_id.to_string())
-				),
-			}))
+			.fetch_no_error(
+				self.request(Method::GET, |api| match api {
+					UnderstoodApiVersion::V2 => format!(
+						"scope/{}/log/head",
+						url_component_encode(&scope_id.to_string())
+					),
+				})
+				.await?,
+			)
 			.await?;
 
 		if response.status() == reqwest::StatusCode::NOT_FOUND {
@@ -216,6 +228,7 @@ impl RegistryClient {
 				self.request(Method::POST, |api| match api {
 					UnderstoodApiVersion::V2 => "scope/log/entry",
 				})
+				.await?
 				.json(payload),
 			)
 			.await?;
@@ -235,6 +248,7 @@ impl RegistryClient {
 				self.request(Method::POST, |api| match api {
 					UnderstoodApiVersion::V2 => "package/publish",
 				})
+				.await?
 				.body(payload),
 			)
 			.await?;
@@ -256,14 +270,17 @@ impl RegistryClient {
 		T::Hasher: Hasher<T::Key, T::Value, Output = CurrentHash>,
 	{
 		let (_permit, response) = self
-			.fetch(self.request(Method::GET, |api| match api {
-				UnderstoodApiVersion::V2 => format!(
-					"tree/{}/{}/entry/{}",
-					T::NAME,
-					url_component_encode(&root.root_hash().to_string()),
-					url_component_encode(&key.to_string()),
-				),
-			}))
+			.fetch(
+				self.request(Method::GET, |api| match api {
+					UnderstoodApiVersion::V2 => format!(
+						"tree/{}/{}/entry/{}",
+						T::NAME,
+						url_component_encode(&root.root_hash().to_string()),
+						url_component_encode(&key.to_string()),
+					),
+				})
+				.await?,
+			)
 			.await?;
 		let response: TreeEntryEndpointResponse<T> = response
 			.json()
@@ -308,6 +325,7 @@ impl RegistryClient {
 					url_component_encode(&root.root_hash().to_string()),
 				),
 			})
+			.await?
 			.send()
 			.await?,
 		)
@@ -379,6 +397,7 @@ impl RegistryClient {
 							url_component_encode(&root.root_hash().to_string()),
 						),
 					})
+					.await?
 					.json(&operations[..]),
 				)
 				.await?;
@@ -471,13 +490,16 @@ impl RegistryClient {
 		reporter: Arc<dyn DownloadProgressReporter + 'static>,
 	) -> anyhow::Result<bytes::Bytes> {
 		let (_permit, response) = self
-			.fetch(self.request(Method::GET, |api| match api {
-				UnderstoodApiVersion::V2 => format!(
-					"blob/by-hash/{}/{}",
-					url_component_encode(&hash.algorithm().to_string()),
-					url_component_encode(&hash.encoded()),
-				),
-			}))
+			.fetch(
+				self.request(Method::GET, |api| match api {
+					UnderstoodApiVersion::V2 => format!(
+						"blob/by-hash/{}/{}",
+						url_component_encode(&hash.algorithm().to_string()),
+						url_component_encode(&hash.encoded()),
+					),
+				})
+				.await?,
+			)
 			.await?;
 
 		let reader = response_to_async_buf_read(response, reporter);
