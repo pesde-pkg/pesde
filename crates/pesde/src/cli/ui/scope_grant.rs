@@ -71,6 +71,12 @@ impl ScopeGrantArgs {
 
 				grant.insert(mk_grant(LocalName::from_str(&text).unwrap()));
 			}
+
+			if grant.is_empty() {
+				anyhow::bail!(
+					"no package names were specified, so the member will not be given management of any packages"
+				);
+			}
 		}
 
 		Ok(ScopeGrant(
