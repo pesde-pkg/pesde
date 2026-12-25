@@ -60,6 +60,9 @@ pub(super) enum Error {
 	#[error("the manifest references `{0}`, which is forbidden")]
 	ManifestExternalUrl(Url),
 
+	#[error("the manifest exports a path that is not included in the uploaded archive")]
+	ManifestExportsNotIncluded,
+
 	#[error("not authorized to perform this action in the scope")]
 	Unauthorized,
 
@@ -94,6 +97,7 @@ impl ResponseError for Error {
 			Error::LicenseNotOsiApproved => Category::BadRequest,
 			Error::NoLicense => Category::BadRequest,
 			Error::ManifestStateMismatch => Category::BadRequest,
+			Error::ManifestExportsNotIncluded => Category::BadRequest,
 			Error::ManifestExternalUrl(_) => Category::BadRequest,
 			Error::Unauthorized => Category::Unauthorized,
 			Error::VersionAlreadyExists => Category::Conflict,

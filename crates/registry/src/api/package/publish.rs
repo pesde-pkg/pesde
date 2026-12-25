@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::num::NonZero;
 use std::str::FromStr as _;
 
@@ -138,34 +138,31 @@ async fn handler(
 		return Err(Error::Zip64NotAllowed);
 	}
 
-	let manifest_file_idx = {
-		let mut manifest_file = None;
+	let mut manifest_file_idx = None;
 
-		// check for duplicate paths (ZIP allows them) and case-only differences
-		let mut seen_paths = HashSet::new();
-		for (idx, c) in zip.file().entries().iter().enumerate() {
-			match c.filename().as_str() {
-				Ok(p)
-					if let p = p.strip_suffix('/').unwrap_or(p)
-						&& ExportPath::from_str(p).is_ok()
-						&& seen_paths.insert(p.to_lowercase().into_boxed_str()) => {}
-				_ => {
-					let bytes: Box<[u8]> = c.filename().as_bytes().into();
+	// check for duplicate paths (ZIP allows them) and case-only differences
+	let mut seen_paths = HashMap::new();
+	for (idx, c) in zip.file().entries().iter().enumerate() {
+		if let Ok(p) = c.filename().as_str()
+			&& let p = p.strip_suffix('/').unwrap_or(p)
+			&& let Ok(p) = ExportPath::from_str(p)
+			&& seen_paths.insert(p.to_lowercase(), p).is_none()
+		{
+		} else {
+			let bytes: Box<[u8]> = c.filename().as_bytes().into();
 
-					return Err(Error::InvalidPath(bytes.into()));
-				}
-			}
-
-			// specifically case-sensitive, this isn't an oversight!
-			if c.filename().as_bytes() == MANIFEST_FILE_NAME.as_bytes() {
-				manifest_file = Some(idx);
-			}
+			return Err(Error::InvalidPath(bytes.into()));
 		}
 
-		manifest_file.ok_or(Error::MalformedBody)?
-	};
+		// specifically case-sensitive, this isn't an oversight!
+		if c.filename().as_bytes() == MANIFEST_FILE_NAME.as_bytes() {
+			manifest_file_idx = Some(idx);
+		}
+	}
 
-	let mut manifest_file = zip.reader_with_entry(manifest_file_idx).await?;
+	let mut manifest_file = zip
+		.reader_with_entry(manifest_file_idx.ok_or(Error::MalformedBody)?)
+		.await?;
 	let mut manifest_contents = String::new();
 
 	manifest_file
@@ -190,7 +187,7 @@ async fn handler(
 					license,
 					repository: _,
 				},
-			exports: _,
+			exports,
 			config_luau: _,
 			dependencies,
 		} = &manifest;
@@ -217,6 +214,16 @@ async fn handler(
 			}
 		} else if app_state.require_licenses {
 			return Err(Error::NoLicense);
+		}
+
+		for export_path in exports.lib().into_iter().chain(exports.bin()) {
+			if seen_paths
+				.get(&export_path.to_lowercase())
+				// case sensitivity check
+				.is_none_or(|p| p != export_path)
+			{
+				return Err(Error::ManifestExportsNotIncluded);
+			}
 		}
 
 		for (specifier, _) in dependencies.values() {
