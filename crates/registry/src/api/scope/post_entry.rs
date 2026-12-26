@@ -115,6 +115,13 @@ async fn handler(
 		return Err(Error::GrantPlaintextRequired);
 	}
 
+	if let UserScopeOp::SetDeprecation(op) = op
+		&& let Some(state) = &op.state
+		&& state.reason.plaintext().is_empty()
+	{
+		return Err(Error::ReasonPlaintextRequired);
+	}
+
 	let (tx, scope_size) = match db
 		.begin_write_existing(scope_id, signer, permissions)
 		.await?

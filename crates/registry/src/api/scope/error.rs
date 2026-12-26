@@ -36,6 +36,9 @@ pub(super) enum Error {
 	#[error("grant plaintext names are required")]
 	GrantPlaintextRequired,
 
+	#[error("deprecation reason plaintext is required")]
+	ReasonPlaintextRequired,
+
 	#[error("cannot treat scope owner as a member")]
 	OwnerAsMember,
 
@@ -81,6 +84,7 @@ impl ResponseError for Error {
 			| Error::AlreadyInState
 			| Error::VersionAdminYanked => Category::Conflict,
 			Error::GrantPlaintextRequired
+			| Error::ReasonPlaintextRequired
 			| Error::OwnerAsMember
 			| Error::KeyChangeNoChange
 			| Error::GrantNoChange
