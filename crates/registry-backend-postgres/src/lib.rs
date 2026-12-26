@@ -1,11 +1,14 @@
+use std::collections::HashMap;
 use std::num::NonZero;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use futures::lock::Mutex;
 use futures::try_join;
+use pesde::bounded::BoundedStr;
 use pesde::hash::Blake3Hash;
 use pesde::hash::Hash;
+use pesde::jiff;
 use pesde::registry::*;
 use pesde::signature::PublicKey;
 use pesde_registry_core::db::Backend;
@@ -25,6 +28,8 @@ use sqlx::query_scalar;
 
 use crate::types::Pg;
 
+mod contact;
+mod label;
 mod log;
 mod scope;
 mod types;
@@ -83,29 +88,19 @@ struct PostgresTransaction {
 	tx: Mutex<sqlx::PgTransaction<'static>>,
 }
 
-#[async_trait]
-impl Backend for PostgresBackend {
-	async fn begin_write_existing(
-		&self,
-		scope_id: &ScopeId,
-		user: &PublicKey,
-		permission_width: PermissionWidth<'_>,
-	) -> anyhow::Result<ExistingScopeLockResult> {
-		// query before locking to avoid letting arbitrary requests lock the log
-		// this is not exploitable by race condition as this is rechecked after locking
-		async fn check(
-			scope_id: &ScopeId,
-			user: &PublicKey,
-			permission_width: PermissionWidth<'_>,
-			mut tx: impl AsExecutor,
-		) -> anyhow::Result<Option<ExistingScopeLockResult>> {
-			let package = match permission_width {
-				PermissionWidth::Package(name) => Some(Pg(*name.hash())),
-				PermissionWidth::OnlySelf | PermissionWidth::Owner => None,
-			};
+async fn check_permission(
+	scope_id: &ScopeId,
+	user: &PublicKey,
+	permission_width: PermissionWidth<'_>,
+	mut tx: impl AsExecutor,
+) -> anyhow::Result<Option<ExistingScopeLockResult>> {
+	let package = match permission_width {
+		PermissionWidth::Package(name) => Some(Pg(*name.hash())),
+		PermissionWidth::OnlySelf | PermissionWidth::Owner => None,
+	};
 
-			let record = query!(
-				r#"
+	let record = query!(
+		r#"
 WITH RECURSIVE
 head AS (
 	SELECT scope_log_entry.owner, scope_log_entry.scope_members_root_blake3
@@ -141,31 +136,41 @@ SELECT
 			OR EXISTS(SELECT 1 FROM member_grant_package AS granted WHERE granted.grant_blake3 = entry.grant_blake3 AND granted.local_name_blake3 = $3)
 		)
 	) AS "has_package!""#,
-				Pg(*scope_id.hash()) as _,
-				public_key_id(user) as _,
-				package as _,
-			)
-			.fetch_one(tx.as_executor())
-			.await?;
+		Pg(*scope_id.hash()) as _,
+		public_key_id(user) as _,
+		package as _,
+	)
+	.fetch_one(tx.as_executor())
+	.await?;
 
-			if !record.scope_exists {
-				return Ok(Some(ExistingScopeLockResult::DoesntExist));
-			}
+	if !record.scope_exists {
+		return Ok(Some(ExistingScopeLockResult::DoesntExist));
+	}
 
-			let allowed = match permission_width {
-				PermissionWidth::OnlySelf => record.is_owner || record.is_member,
-				PermissionWidth::Package(_) => record.is_owner || record.has_package,
-				PermissionWidth::Owner => record.is_owner,
-			};
+	let allowed = match permission_width {
+		PermissionWidth::OnlySelf => record.is_owner || record.is_member,
+		PermissionWidth::Package(_) => record.is_owner || record.has_package,
+		PermissionWidth::Owner => record.is_owner,
+	};
 
-			if !allowed {
-				return Ok(Some(ExistingScopeLockResult::Unauthorized));
-			}
+	if !allowed {
+		return Ok(Some(ExistingScopeLockResult::Unauthorized));
+	}
 
-			Ok(None)
-		}
+	Ok(None)
+}
 
-		if let Some(ret) = check(scope_id, user, permission_width, &self.pool).await? {
+#[async_trait]
+impl Backend for PostgresBackend {
+	async fn begin_write_existing(
+		&self,
+		scope_id: &ScopeId,
+		user: &PublicKey,
+		permission_width: PermissionWidth<'_>,
+	) -> anyhow::Result<ExistingScopeLockResult> {
+		// query before locking to avoid letting arbitrary requests lock the log
+		// this is not exploitable by race condition as this is rechecked after locking
+		if let Some(ret) = check_permission(scope_id, user, permission_width, &self.pool).await? {
 			return Ok(ret);
 		}
 
@@ -181,7 +186,7 @@ FOR NO KEY UPDATE",
 		.fetch_one(&mut *tx)
 		.await?;
 
-		if let Some(ret) = check(scope_id, user, permission_width, &mut tx).await? {
+		if let Some(ret) = check_permission(scope_id, user, permission_width, &mut tx).await? {
 			return Ok(ret);
 		}
 
@@ -256,10 +261,59 @@ LIMIT 1"#,
 			global_size,
 		})
 	}
+
+	async fn is_key_locked(&self, key: &PublicKey) -> anyhow::Result<bool> {
+		contact::is_key_locked(&self.pool, key).await
+	}
+
+	async fn key_email(&self, key: &PublicKey) -> anyhow::Result<Option<EmailResponse>> {
+		contact::key_email(&self.pool, key).await
+	}
+
+	async fn request_email(
+		&self,
+		key: &PublicKey,
+		email: &str,
+		token: &str,
+		signed_at: jiff::Timestamp,
+	) -> anyhow::Result<bool> {
+		contact::request_email(&self.pool, key, email, token, signed_at).await
+	}
+
+	async fn verify_email(&self, token: &str) -> anyhow::Result<bool> {
+		contact::verify_email(&self.pool, token).await
+	}
+
+	async fn scope_labels(
+		&self,
+		scope_id: &ScopeId,
+		viewer: &PublicKey,
+	) -> anyhow::Result<Option<HashMap<PublicKey, BoundedStr<MAX_LABEL_LEN>>>> {
+		if check_permission(scope_id, viewer, PermissionWidth::OnlySelf, &self.pool)
+			.await?
+			.is_some()
+		{
+			return Ok(None);
+		}
+
+		label::scope_labels(&self.pool, scope_id).await.map(Some)
+	}
 }
 
 #[async_trait]
 impl ScopeWriteTransaction for PostgresTransaction {
+	async fn require_unlocked_key(&mut self, key: &PublicKey) -> anyhow::Result<bool> {
+		contact::require_unlocked_key(self.tx.get_mut(), key).await
+	}
+
+	async fn lock_key(&mut self, key: &PublicKey) -> anyhow::Result<bool> {
+		contact::lock_key(self.tx.get_mut(), key).await
+	}
+
+	async fn set_label(&mut self, request: &SetLabel) -> anyhow::Result<bool> {
+		label::set_label(self.tx.get_mut(), request).await
+	}
+
 	async fn commit(self: Box<Self>) -> anyhow::Result<()> {
 		self.tx.into_inner().commit().await.map_err(Into::into)
 	}

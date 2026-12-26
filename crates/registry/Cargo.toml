@@ -26,6 +26,7 @@ toml = { workspace = true }
 async_zip = { workspace = true }
 itertools = { workspace = true }
 bstr = { workspace = true }
+rand = { workspace = true }
 
 fs-err = { version = "3.3.2", features = ["tokio"] }
 

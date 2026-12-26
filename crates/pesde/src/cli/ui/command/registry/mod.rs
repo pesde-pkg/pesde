@@ -6,9 +6,11 @@ use anyhow::Context as _;
 use clap::Args;
 use clap::Subcommand;
 use pesde::Url;
+use pesde::signature::PublicKey;
 
 use crate::cli::registry::RegistryClient;
 use crate::cli::ui::CommandContext;
+use crate::cli::ui::public_key::UserInputPublicKey;
 
 /// Registry related commands
 #[derive(Debug, Args)]
@@ -26,6 +28,7 @@ pub struct RegistryCommand {
 }
 
 mod deprecate;
+mod email;
 mod publish;
 mod scope;
 mod yank;
@@ -33,6 +36,7 @@ mod yank;
 #[derive(Debug, Subcommand)]
 enum RegistrySubcommand {
 	Scope(scope::ScopeCommand),
+	Email(email::EmailCommand),
 	Publish(publish::PublishCommand),
 	Yank(yank::YankCommand),
 	Deprecate(deprecate::DeprecateCommand),
@@ -59,6 +63,7 @@ impl RegistryCommand {
 
 		match self.subcommand {
 			RegistrySubcommand::Scope(cmd) => cmd.run(ctx).await,
+			RegistrySubcommand::Email(cmd) => cmd.run(ctx).await,
 			RegistrySubcommand::Publish(cmd) => cmd.run(ctx).await,
 			RegistrySubcommand::Yank(cmd) => cmd.run(ctx).await,
 			RegistrySubcommand::Deprecate(cmd) => cmd.run(ctx).await,
@@ -83,6 +88,27 @@ impl Deref for RegistryCommandContext {
 impl RegistryCommandContext {
 	pub fn client(&self) -> &RegistryClient {
 		&self.client
+	}
+
+	pub async fn signing_key(
+		&self,
+		public_key: Option<&UserInputPublicKey>,
+	) -> anyhow::Result<PublicKey> {
+		if let Some(public_key) = public_key {
+			return Ok(public_key.key.clone());
+		}
+
+		self.cli_config()
+			.await?
+			.identities
+			.get(self.client().url())
+			.cloned()
+			.with_context(|| {
+				format!(
+					"registry {} not associated with any identity. use --public-key to specify one",
+					self.client().url().as_str()
+				)
+			})
 	}
 
 	pub fn signature_lecture(&self) -> anyhow::Result<()> {

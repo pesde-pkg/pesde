@@ -38,10 +38,10 @@ bin = [
     "dep:anyhow",
     "dep:sqlx",
     "dep:bstr",
+    "dep:rand",
     "dep:clap",
     "dep:gix",
     "dep:percent-encoding",
-    "dep:rand",
     "dep:indicatif",
     "dep:console",
     "dep:directories",
@@ -120,6 +120,7 @@ async-compression = { version = "0.4.54", features = [
 anyhow = { workspace = true, optional = true }
 sqlx = { workspace = true, optional = true, features = ["sqlite"] }
 bstr = { workspace = true, optional = true }
+rand = { workspace = true, optional = true }
 clap = { version = "4.6.10", default-features = false, features = [
     "std",
     "color",
@@ -147,9 +148,6 @@ gix = { version = "0.91.0", default-features = false, features = [
 percent-encoding = { version = "2.3.2", default-features = false, features = [
     "alloc",
 ], optional = true }
-rand = { version = "0.10.5", default-features = false, optional = true, features = [
-    "thread_rng",
-] }
 indicatif = { version = "0.18.6", default-features = false, optional = true }
 console = { version = "0.16.8", default-features = false, optional = true, features = [
     "std",

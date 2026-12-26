@@ -31,6 +31,10 @@ mod version;
 pub use version::*;
 mod scope;
 pub use scope::*;
+mod key;
+pub use key::*;
+mod label;
+pub use label::*;
 pub mod manifest;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -183,6 +187,14 @@ impl<T: EntryPayload> Entry<T> {
 	pub fn hash(&self) -> CurrentHash {
 		CurrentMerkleHasher::leaf_hash(&self.canonical_bytes()).unwrap()
 	}
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PostScopeEntry {
+	#[serde(flatten)]
+	pub entry: Signed<UserScopeOp>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub lock: Option<Signed<LockKey>>,
 }
 
 /// A tree operation, used by the tree transition endpoint

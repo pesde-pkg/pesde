@@ -66,6 +66,9 @@ pub(super) enum Error {
 	#[error("not authorized to perform this action in the scope")]
 	Unauthorized,
 
+	#[error("key is locked")]
+	KeyLocked,
+
 	#[error("the package version has already been published")]
 	VersionAlreadyExists,
 
@@ -100,7 +103,7 @@ impl ResponseError for Error {
 			Error::ManifestExportsNotIncluded => Category::BadRequest,
 			Error::ManifestExternalUrl(_) => Category::BadRequest,
 			Error::Unauthorized => Category::Unauthorized,
-			Error::VersionAlreadyExists => Category::Conflict,
+			Error::VersionAlreadyExists | Error::KeyLocked => Category::Conflict,
 			Error::ComputedRootDifferent => Category::BadRequest,
 			Error::InvalidPrevHash => Category::Conflict,
 			Error::InvalidScopeState => Category::BadRequest,

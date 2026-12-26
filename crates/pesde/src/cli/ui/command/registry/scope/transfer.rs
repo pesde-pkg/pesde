@@ -4,6 +4,7 @@ use pesde::registry::*;
 
 use crate::cli::registry::TreeUpdate;
 use crate::cli::ui::command::registry::scope::ScopeCommandContext;
+use crate::cli::ui::key_lock::KeyLockArgs;
 use crate::cli::ui::signature::SignatureSourceArgs;
 
 /// Transfers the ownership of a scope to another identity
@@ -14,6 +15,9 @@ pub struct TransferCommand {
 
 	#[command(flatten)]
 	source: SignatureSourceArgs,
+
+	#[command(flatten)]
+	lock: KeyLockArgs,
 }
 
 impl TransferCommand {
@@ -42,6 +46,8 @@ impl TransferCommand {
 		eprintln!(
 			"WARNING: you are about to push an operation to the registry that will remove your ties to the scope and make the candidate the new owner"
 		);
+
+		self.lock.warn();
 
 		eprintln!();
 
@@ -86,9 +92,11 @@ impl TransferCommand {
 			.source
 			.signed(&ctx, UserScopeOp::TransferOwnership(body))
 			.await?;
-		let body = ScopeEntryPayload::User(body);
+		let lock = self.lock.sign(&ctx, &self.source, &body).await?;
 
-		let response = client.post_scope_entry(&body).await?;
+		let response = client
+			.post_scope_entry(&PostScopeEntry { entry: body, lock })
+			.await?;
 
 		println!(
 			"successfully transferred scope ownership. server operation timestamp: {}",

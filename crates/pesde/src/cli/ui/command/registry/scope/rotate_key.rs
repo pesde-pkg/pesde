@@ -5,6 +5,7 @@ use pesde::registry::*;
 
 use crate::cli::registry::TreeUpdate;
 use crate::cli::ui::command::registry::scope::ScopeCommandContext;
+use crate::cli::ui::key_lock::KeyLockArgs;
 use crate::cli::ui::public_key::UserInputPublicKey;
 use crate::cli::ui::signature::SignatureSourceArgs;
 
@@ -24,6 +25,9 @@ enum From {
 
 		#[command(flatten)]
 		source: SignatureSourceArgs,
+
+		#[command(flatten)]
+		lock: KeyLockArgs,
 
 		#[command(subcommand)]
 		to: To,
@@ -51,6 +55,7 @@ impl RotateKeyCommand {
 			},
 			to,
 			source: from_source,
+			lock: lock_args,
 		} = self.from;
 		let To::To {
 			public_key: UserInputPublicKey {
@@ -64,17 +69,6 @@ impl RotateKeyCommand {
 			anyhow::bail!("the 'from' and 'to' keys must be different");
 		}
 
-		eprintln!("scope: {}", ctx.scope());
-		eprintln!("from public key: {from_key}");
-		eprintln!("to public key: {to_key}");
-		eprintln!(
-			"WARNING: you are about to push an operation to the registry that will rotate the key for this scope"
-		);
-
-		eprintln!();
-
-		ctx.signature_lecture()?;
-
 		let client = ctx.client();
 
 		let scope_id = ScopeId::from(ctx.scope());
@@ -87,28 +81,41 @@ impl RotateKeyCommand {
 			.entry;
 
 		let mut scope_state = tip_entry.payload.header().post_state.clone();
-		if scope_state.owner == from_key {
-			scope_state.owner = to_key.clone();
-		} else {
-			let scope_member = ScopeMember(from_key.clone());
-			let scope_member_value = client
-				.tree_entry(&scope_state.scope_members_root, &scope_member)
-				.await?
-				.with_context(|| format!("scope member {from_key} not found"))?;
-
-			scope_state.scope_members_root = client
-				.tree_transition(
-					&scope_state.scope_members_root,
-					[
-						TreeUpdate::Remove { key: scope_member },
-						TreeUpdate::Insert {
-							key: ScopeMember(to_key.clone()),
-							value: scope_member_value,
-						},
-					],
-				)
-				.await?;
+		if scope_state.owner == from_key || scope_state.owner == to_key {
+			anyhow::bail!("the owner's key cannot be rotated from or into. use `transfer` instead");
 		}
+
+		eprintln!("scope: {}", ctx.scope());
+		eprintln!("from public key: {from_key}");
+		eprintln!("to public key: {to_key}");
+		eprintln!(
+			"WARNING: you are about to push an operation to the registry that will rotate the key for this scope"
+		);
+
+		lock_args.warn();
+
+		eprintln!();
+
+		ctx.signature_lecture()?;
+
+		let scope_member = ScopeMember(from_key.clone());
+		let scope_member_value = client
+			.tree_entry(&scope_state.scope_members_root, &scope_member)
+			.await?
+			.with_context(|| format!("scope member {from_key} not found"))?;
+
+		scope_state.scope_members_root = client
+			.tree_transition(
+				&scope_state.scope_members_root,
+				[
+					TreeUpdate::Remove { key: scope_member },
+					TreeUpdate::Insert {
+						key: ScopeMember(to_key.clone()),
+						value: scope_member_value,
+					},
+				],
+			)
+			.await?;
 
 		let consent = to_source
 			.consent::<RotateKeyUserScopeOpBody>(&ctx, &scope_id, to_key)
@@ -130,9 +137,11 @@ impl RotateKeyCommand {
 		let body = from_source
 			.signed(&ctx, UserScopeOp::RotateKey(body))
 			.await?;
-		let body = ScopeEntryPayload::User(body);
+		let lock = lock_args.sign(&ctx, &from_source, &body).await?;
 
-		let response = client.post_scope_entry(&body).await?;
+		let response = client
+			.post_scope_entry(&PostScopeEntry { entry: body, lock })
+			.await?;
 
 		println!(
 			"successfully rotated key for scope. server operation timestamp: {}",

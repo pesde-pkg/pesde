@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM scope_label WHERE scope = $1 AND public_key_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1b38ef4aead5d5feade1bf1d669e5951824f00a0d874fdca54f7b7693f73784c"
+}

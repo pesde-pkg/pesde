@@ -19,16 +19,18 @@ use crate::shared::tree::run_tree;
 #[post("/scope/log/entry")]
 pub(super) async fn http_v2(
 	db: Db,
-	body: web::Json<Signed<UserScopeOp>>,
+	body: web::Json<PostScopeEntry>,
 	api_config: actix_web::web::Data<ApiConfig>,
 ) -> Result<impl Responder, Error> {
-	let entry = handler(db.as_ref(), body.into_inner(), &api_config).await?;
+	let PostScopeEntry { entry, lock } = body.into_inner();
+	let entry = handler(db.as_ref(), entry, lock, &api_config).await?;
 	Ok(HttpResponse::Ok().json(entry))
 }
 
 async fn handler(
 	db: &dyn Backend,
 	payload: Signed<UserScopeOp>,
+	lock: Option<Signed<LockKey>>,
 	api_config: &ApiConfig,
 ) -> Result<ScopeEntry, Error> {
 	let UnvalidatedSigned { sig: _, body: op } = payload.inner();
@@ -48,6 +50,18 @@ async fn handler(
 		},
 		signer,
 	} = op.header();
+
+	if let Some(lock) = &lock {
+		let lock = &lock.inner().body;
+		if !matches!(
+			op,
+			UserScopeOp::RotateKey(_) | UserScopeOp::TransferOwnership(_)
+		) || lock.signer != *signer
+			|| lock.entry != CurrentHash::digest(op.canonical_bytes())
+		{
+			return Err(Error::InvalidLock);
+		}
+	}
 
 	let permissions = match op {
 		UserScopeOp::AddMember(op) => {
@@ -122,6 +136,18 @@ async fn handler(
 		return Err(Error::ReasonPlaintextRequired);
 	}
 
+	let introduced_key = match op {
+		UserScopeOp::AddMember(op) => Some(op.member().consenter().clone()),
+		UserScopeOp::RotateKey(op) => Some(op.new_key().consenter().clone()),
+		UserScopeOp::TransferOwnership(op) => Some(op.new_owner().consenter().clone()),
+		_ => None,
+	};
+	if let Some(key) = &introduced_key
+		&& db.is_key_locked(key).await?
+	{
+		return Err(Error::KeyLocked);
+	}
+
 	let (tx, scope_size) = match db
 		.begin_write_existing(scope_id, signer, permissions)
 		.await?
@@ -132,6 +158,12 @@ async fn handler(
 	};
 
 	run_tx(tx, async move |tx| {
+		if let Some(key) = &introduced_key
+			&& !tx.require_unlocked_key(key).await?
+		{
+			return Err(Error::KeyLocked);
+		}
+
 		let UnvalidatedSigned { sig: _, body: op } = payload.inner();
 		let UserScopeOpHeader {
 			common:
@@ -204,6 +236,10 @@ async fn handler(
 				.await?;
 			}
 			UserScopeOp::RotateKey(op) => {
+				if scope_state.owner == *signer || scope_state.owner == *op.new_key().consenter() {
+					return Err(Error::OwnerAsMember);
+				}
+
 				run_tree(
 					scope_id,
 					tx,
@@ -326,6 +362,7 @@ async fn handler(
 			return Err(Error::InvalidScopeState);
 		}
 
+		let signer = signer.clone();
 		let entry = Entry {
 			index: scope_size.get(),
 			published_at: microsecond_timestamp(),
@@ -338,6 +375,10 @@ async fn handler(
 
 		append_leaf(Scoped(scope_id, &mut *tx), &entry).await?;
 		tx.insert_scope_entry(&entry).await?;
+
+		if lock.is_some() && !tx.lock_key(&signer).await? {
+			return Err(Error::KeyInUse);
+		}
 
 		Ok(entry)
 	})

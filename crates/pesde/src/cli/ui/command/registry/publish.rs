@@ -291,20 +291,7 @@ impl PublishCommand {
 
 		ctx.signature_lecture()?;
 
-		let public_key = if let Some(public_key) = &self.public_key {
-			&public_key.key
-		} else {
-			ctx.cli_config()
-				.await?
-				.identities
-				.get(ctx.client().url())
-				.with_context(|| {
-					format!(
-						"registry {} not associated with any identity. use --public-key to specify one",
-						ctx.client().url().as_str()
-					)
-				})?
-		};
+		let public_key = ctx.signing_key(self.public_key.as_ref()).await?;
 
 		let client = ctx.client();
 

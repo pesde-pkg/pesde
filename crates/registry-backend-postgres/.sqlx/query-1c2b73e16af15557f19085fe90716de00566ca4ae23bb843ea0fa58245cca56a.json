@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT\n\tpublic_key.algorithm AS \"algorithm: Pg<PublicKeyAlgorithm>\",\n\tpublic_key.data,\n\tscope_label.label\nFROM global_log_scope_genesis_entry AS genesis\nINNER JOIN scope_label ON scope_label.scope = genesis.idx\nINNER JOIN public_key ON public_key.id = scope_label.public_key_id\nWHERE genesis.name_blake3 = $1 AND scope_label.label <> ''\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "algorithm: Pg<PublicKeyAlgorithm>",
+        "type_info": {
+          "Custom": {
+            "name": "public_key_algorithm",
+            "kind": {
+              "Enum": [
+                "mldsa87_p384",
+                "mldsa44_ed25519"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "public_key",
+            "name": "algorithm"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "data",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "public_key",
+            "name": "data"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scope_label",
+            "name": "label"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1c2b73e16af15557f19085fe90716de00566ca4ae23bb843ea0fa58245cca56a"
+}

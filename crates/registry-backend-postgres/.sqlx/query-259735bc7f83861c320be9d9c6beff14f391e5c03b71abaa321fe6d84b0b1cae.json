@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nUPDATE contact\nSET email = pending_email, pending_email = '', email_token = ''\nWHERE email_token = $1 AND email_token <> ''\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "259735bc7f83861c320be9d9c6beff14f391e5c03b71abaa321fe6d84b0b1cae"
+}

@@ -39,6 +39,24 @@ pub(super) enum Error {
 	#[error("deprecation reason plaintext is required")]
 	ReasonPlaintextRequired,
 
+	#[error("key is locked")]
+	KeyLocked,
+
+	#[error("key still owns or is a member of a scope, so it cannot be locked")]
+	KeyInUse,
+
+	#[error("key lock request doesn't match the operation")]
+	InvalidLock,
+
+	#[error("labels cannot contain control characters")]
+	InvalidLabel,
+
+	#[error("request is too old or too far in the future; check your clock")]
+	StaleRequest,
+
+	#[error("a newer label was already set")]
+	LabelSuperseded,
+
 	#[error("cannot treat scope owner as a member")]
 	OwnerAsMember,
 
@@ -82,7 +100,10 @@ impl ResponseError for Error {
 			Error::InvalidPrevHash
 			| Error::KeyAlreadyExists
 			| Error::AlreadyInState
-			| Error::VersionAdminYanked => Category::Conflict,
+			| Error::VersionAdminYanked
+			| Error::KeyLocked
+			| Error::KeyInUse
+			| Error::LabelSuperseded => Category::Conflict,
 			Error::GrantPlaintextRequired
 			| Error::ReasonPlaintextRequired
 			| Error::OwnerAsMember
@@ -91,7 +112,10 @@ impl ResponseError for Error {
 			| Error::KeyNotFound
 			| Error::VersionNotFound
 			| Error::ComputedRootDifferent
-			| Error::InvalidScopeState => Category::BadRequest,
+			| Error::InvalidScopeState
+			| Error::InvalidLock
+			| Error::InvalidLabel
+			| Error::StaleRequest => Category::BadRequest,
 			Error::Unauthorized => Category::Unauthorized,
 		};
 		http_response(category, self)

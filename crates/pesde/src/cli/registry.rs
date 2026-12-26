@@ -1,4 +1,5 @@
 use std::array;
+use std::collections::HashMap;
 use std::fmt::Debug;
 use std::fmt::Display;
 use std::sync::Arc;
@@ -15,9 +16,11 @@ use merkle_bplustree::proof::range::RangeVerifier as _;
 use merkle_bplustree::proof::range::range_verifier;
 use pesde::Url;
 use pesde::bounded::BoundedSlice;
+use pesde::bounded::BoundedStr;
 use pesde::hash::Hash;
 use pesde::registry::*;
 use pesde::reporters::DownloadProgressReporter;
+use pesde::signature::PublicKey;
 use reqwest::Method;
 use reqwest::RequestBuilder;
 use reqwest::Response;
@@ -221,7 +224,7 @@ impl RegistryClient {
 
 	pub async fn post_scope_entry(
 		&self,
-		payload: &ScopeEntryPayload,
+		payload: &impl Serialize,
 	) -> anyhow::Result<Entry<ScopeEntryPayload>> {
 		let (_permit, response) = self
 			.fetch(
@@ -232,6 +235,63 @@ impl RegistryClient {
 				.json(payload),
 			)
 			.await?;
+
+		response
+			.json()
+			.await
+			.context("failed to parse response from registry")
+	}
+
+	pub async fn set_email(&self, payload: &Signed<SetEmail>) -> anyhow::Result<()> {
+		let request = self
+			.request(Method::PUT, |api| match api {
+				UnderstoodApiVersion::V2 => "key/email",
+			})
+			.await?
+			.json(payload);
+		let _ = self.fetch(request).await?;
+
+		Ok(())
+	}
+
+	pub async fn email(&self, payload: &Signed<ReadEmail>) -> anyhow::Result<EmailResponse> {
+		let request = self
+			.request(Method::QUERY, |api| match api {
+				UnderstoodApiVersion::V2 => "key/email",
+			})
+			.await?
+			.json(payload);
+		let (_permit, response) = self.fetch(request).await?;
+
+		response
+			.json()
+			.await
+			.context("failed to parse response from registry")
+	}
+
+	pub async fn set_label(&self, payload: &Signed<SetLabel>) -> anyhow::Result<()> {
+		let request = self
+			.request(Method::PUT, |api| match api {
+				UnderstoodApiVersion::V2 => "scope/label",
+			})
+			.await?
+			.json(payload);
+		let _ = self.fetch(request).await?;
+
+		Ok(())
+	}
+
+	pub async fn labels(
+		&self,
+		payload: &Signed<ReadLabels>,
+	) -> anyhow::Result<HashMap<PublicKey, BoundedStr<MAX_LABEL_LEN>>> {
+		let request = self
+			.request(Method::QUERY, |api| match api {
+				UnderstoodApiVersion::V2 => "scope/labels",
+			})
+			.await?
+			.json(payload);
+		let (_permit, response) = self.fetch(request).await?;
 
 		response
 			.json()

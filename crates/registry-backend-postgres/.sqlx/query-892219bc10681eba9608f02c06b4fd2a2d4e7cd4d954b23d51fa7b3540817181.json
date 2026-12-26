@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nWITH RECURSIVE\ntip AS (\n\tSELECT head.owner, head.scope_members_root_blake3\n\tFROM global_log_scope_genesis_entry AS genesis\n\tCROSS JOIN LATERAL (\n\t\tSELECT owner, scope_members_root_blake3\n\t\tFROM scope_log_entry\n\t\tWHERE scope_log_entry.scope = genesis.idx\n\t\tORDER BY idx DESC\n\t\tLIMIT 1\n\t) AS head\n),\nmembers_tree (blake3) AS (\n\tSELECT scope_members_root_blake3 FROM tip\n\tUNION\n\tSELECT child.child_blake3\n\tFROM members_tree\n\tINNER JOIN scope_members_internal_node_child AS child ON child.node_blake3 = members_tree.blake3\n)\nSELECT (\n\tEXISTS(SELECT 1 FROM tip WHERE owner = $1)\n\tOR EXISTS(\n\t\tSELECT 1\n\t\tFROM members_tree\n\t\tINNER JOIN scope_members_leaf_node_entry AS entry ON entry.node_blake3 = members_tree.blake3\n\t\tWHERE entry.member = $1\n\t)\n) AS \"used!\"\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "used!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "892219bc10681eba9608f02c06b4fd2a2d4e7cd4d954b23d51fa7b3540817181"
+}

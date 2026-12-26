@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nWITH orphaned AS (\n\tDELETE FROM contact\n\tWHERE id = (SELECT contact_id FROM public_key WHERE id = $1)\n\t\tAND NOT EXISTS(SELECT 1 FROM public_key WHERE contact_id = contact.id AND id <> $1)\n)\nUPDATE public_key SET locked = TRUE, contact_id = NULL WHERE id = $1\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bf7c1707d1b03d47b337321a9e0a5ab8538327caac4b12c096fe16c797c83ce4"
+}

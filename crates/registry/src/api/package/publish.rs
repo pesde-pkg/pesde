@@ -123,6 +123,10 @@ async fn handler(
 		return Err(Error::ApiParameterIgnored);
 	}
 
+	if db.is_key_locked(&header.signer).await? {
+		return Err(Error::KeyLocked);
+	}
+
 	if Hash::digest(archive_hash.algorithm(), &archive) != *archive_hash {
 		return Err(Error::HashMismatch);
 	}
@@ -342,6 +346,10 @@ async fn handler(
 			},
 			_ => unreachable!(),
 		};
+
+		if !tx.require_unlocked_key(&body.header.signer).await? {
+			return Err(Error::KeyLocked);
+		}
 
 		if !tx
 			.insert_package_version(

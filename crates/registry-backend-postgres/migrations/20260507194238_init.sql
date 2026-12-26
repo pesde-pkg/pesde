@@ -37,11 +37,26 @@ CREATE TYPE signed_op_kind AS ENUM (
 CREATE TYPE admin_op_kind AS ENUM ('transfer_ownership', 'set_yanked');
 
 
+CREATE TABLE contact (
+	id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
+	email TEXT NOT NULL DEFAULT '',
+	pending_email TEXT NOT NULL DEFAULT '',
+	email_token TEXT NOT NULL DEFAULT '',
+	signed_at TIMESTAMPTZ
+);
+
+
 CREATE TABLE public_key (
 	id blake3_hash PRIMARY KEY,
 
 	algorithm public_key_algorithm NOT NULL,
-	data BYTEA NOT NULL
+	data BYTEA NOT NULL,
+
+	contact_id BIGINT,
+	locked BOOLEAN NOT NULL DEFAULT FALSE,
+
+	FOREIGN KEY (contact_id) REFERENCES contact (id) ON DELETE SET NULL
 );
 
 
@@ -511,4 +526,17 @@ CREATE TABLE admin_set_yanked_scope_log_entry (
 	PRIMARY KEY (scope, idx),
 	FOREIGN KEY (scope, idx, op_kind) REFERENCES admin_scope_log_entry (scope, idx, op_kind),
 	FOREIGN KEY (scope, version_idx) REFERENCES package_version (scope, idx)
+);
+
+
+CREATE TABLE scope_label (
+	scope BIGINT NOT NULL,
+	public_key_id blake3_hash NOT NULL,
+
+	label TEXT NOT NULL,
+	signed_at TIMESTAMPTZ NOT NULL,
+
+	PRIMARY KEY (scope, public_key_id),
+	FOREIGN KEY (scope) REFERENCES global_log_scope_genesis_entry (idx) ON DELETE CASCADE,
+	FOREIGN KEY (public_key_id) REFERENCES public_key (id) ON DELETE CASCADE
 );

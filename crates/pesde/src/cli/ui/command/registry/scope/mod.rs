@@ -7,6 +7,8 @@ use crate::cli::ui::command::registry::RegistryCommandContext;
 
 mod add_member;
 mod join;
+mod label;
+mod members;
 mod rotate_key;
 mod takeover;
 mod transfer;
@@ -25,9 +27,13 @@ pub struct ScopeCommand {
 
 #[derive(Debug, Subcommand)]
 enum ScopeSubcommand {
+	Members(members::MembersCommand),
+
 	Join(join::JoinCommand),
 
 	AddMember(add_member::AddMemberCommand),
+
+	Label(label::LabelCommand),
 
 	UpdateMemberGrant(update_member_grant::UpdateMemberGrantCommand),
 
@@ -46,8 +52,10 @@ impl ScopeCommand {
 		};
 
 		match self.subcommand {
+			ScopeSubcommand::Members(cmd) => cmd.run(ctx).await,
 			ScopeSubcommand::Join(cmd) => cmd.run(ctx).await,
 			ScopeSubcommand::AddMember(cmd) => cmd.run(ctx).await,
+			ScopeSubcommand::Label(cmd) => cmd.run(ctx).await,
 			ScopeSubcommand::UpdateMemberGrant(cmd) => cmd.run(ctx).await,
 			ScopeSubcommand::Takeover(cmd) => cmd.run(ctx).await,
 			ScopeSubcommand::Transfer(cmd) => cmd.run(ctx).await,

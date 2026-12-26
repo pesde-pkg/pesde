@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT\n\tCOALESCE(contact.email, '') AS \"email!: Box<str>\",\n\tCOALESCE(contact.pending_email, '') AS \"pending_email!: Box<str>\"\nFROM public_key\nLEFT JOIN contact ON contact.id=public_key.contact_id\nWHERE public_key.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "email!: Box<str>",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "pending_email!: Box<str>",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "118c5c291c1fe594e4866700349c2bf347f1947a7d963982af672229c4a85ca4"
+}

@@ -3900,6 +3900,7 @@ dependencies = [
  "pesde",
  "pesde-registry-backend-postgres",
  "pesde-registry-core",
+ "rand",
  "reqwest",
  "rusty-s3",
  "serde",

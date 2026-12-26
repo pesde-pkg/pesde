@@ -1,9 +1,11 @@
 use anyhow::Context as _;
 use clap::Args;
+use pesde::bounded::BoundedStr;
 use pesde::registry::*;
 
 use crate::cli::registry::TreeUpdate;
 use crate::cli::ui::command::registry::scope::ScopeCommandContext;
+use crate::cli::ui::command::registry::scope::label::set_label;
 use crate::cli::ui::scope_grant::ScopeGrantArgs;
 use crate::cli::ui::signature::SignatureSourceArgs;
 
@@ -18,6 +20,10 @@ pub struct AddMemberCommand {
 
 	#[command(flatten)]
 	source: SignatureSourceArgs,
+
+	/// An optional label to associate with the member's public key
+	#[arg(long, default_value_t = Default::default())]
+	label: BoundedStr<MAX_LABEL_LEN>,
 }
 
 impl AddMemberCommand {
@@ -37,6 +43,7 @@ impl AddMemberCommand {
 			.into_inner();
 
 		let grant = self.grant.get()?;
+		let member = consent.body.consenter.clone();
 
 		eprintln!("scope: {}", ctx.scope());
 		eprintln!("member public key: {}", consent.body.consenter);
@@ -76,6 +83,8 @@ impl AddMemberCommand {
 			)
 			.await?;
 
+		let owner = scope_state.owner.clone();
+
 		let body = AddMemberUserScopeOpBody::new(
 			UserScopeOpHeader {
 				signer: scope_state.owner.clone(),
@@ -102,6 +111,10 @@ impl AddMemberCommand {
 			"successfully added member to scope. server operation timestamp: {}",
 			response.published_at
 		);
+
+		if !self.label.is_empty() {
+			set_label(&ctx, owner, member, self.label, &self.source).await?;
+		}
 
 		Ok(())
 	}

@@ -30,6 +30,8 @@ use crate::AsExecutor;
 use crate::PostgresBackend;
 use crate::PostgresTransaction;
 use crate::TreeKind;
+use crate::contact;
+use crate::label;
 use crate::types::Pg;
 use crate::util::chrono_to_jiff;
 use crate::util::jiff_to_chrono;
@@ -1255,6 +1257,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
 						)
 						.execute(&mut **tx)
 						.await?;
+
+						label::move_to_key(tx, scope_idx, signer_id, new_key).await?;
+						contact::share_contact(tx, signer_id, new_key).await?;
 					}
 					UserScopeOp::RemoveMember(b) => {
 						let member = match &b.member {
@@ -1272,6 +1277,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
 						)
 						.execute(&mut **tx)
 						.await?;
+
+						label::remove(tx, scope_idx, member.unwrap_or(signer_id)).await?;
 					}
 					UserScopeOp::TransferOwnership(b) => {
 						let consent = b.new_owner().inner();
@@ -1287,6 +1294,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
 						)
 						.execute(&mut **tx)
 						.await?;
+
+						label::remove(tx, scope_idx, signer_id).await?;
 					}
 					UserScopeOp::PublishVersion(_) => {
 						insert_signed!(SignedOpKind::PublishVersion);

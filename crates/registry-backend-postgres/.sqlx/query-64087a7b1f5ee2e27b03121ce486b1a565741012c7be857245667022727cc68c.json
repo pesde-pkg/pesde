@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nWITH\ncreated AS (\n\tINSERT INTO contact (email)\n\tSELECT '' FROM public_key WHERE id = $1 AND contact_id IS NULL\n\tRETURNING id\n),\nshared AS (\n\tSELECT contact_id AS id FROM public_key WHERE id = $1 AND contact_id IS NOT NULL\n\tUNION ALL\n\tSELECT id FROM created\n)\nUPDATE public_key SET contact_id = shared.id\nFROM shared\nWHERE public_key.id IN ($1, $2) AND public_key.contact_id IS NULL\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "64087a7b1f5ee2e27b03121ce486b1a565741012c7be857245667022727cc68c"
+}

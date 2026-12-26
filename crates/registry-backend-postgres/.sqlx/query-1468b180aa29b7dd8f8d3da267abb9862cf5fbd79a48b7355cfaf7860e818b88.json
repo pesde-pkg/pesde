@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nWITH\nkey AS (\n\tSELECT contact_id FROM public_key WHERE id = $1 AND NOT locked FOR NO KEY UPDATE\n),\nupserted AS (\n\tINSERT INTO contact (id, signed_at, pending_email, email_token)\n\tOVERRIDING SYSTEM VALUE\n\tSELECT\n\t\tCOALESCE(contact_id, nextval(pg_get_serial_sequence('contact', 'id'))),\n\t\t$2,\n\t\t$3::TEXT,\n\t\t$4::TEXT\n\tFROM key\n\tON CONFLICT (id) DO UPDATE SET\n\t\tsigned_at = EXCLUDED.signed_at,\n\t\temail = CASE WHEN EXCLUDED.pending_email = '' THEN '' ELSE contact.email END,\n\t\tpending_email = EXCLUDED.pending_email,\n\t\temail_token = EXCLUDED.email_token\n\tWHERE contact.signed_at IS NULL OR contact.signed_at < EXCLUDED.signed_at\n\tRETURNING id\n),\nlinked AS (\n\tUPDATE public_key SET contact_id = upserted.id\n\tFROM upserted\n\tWHERE public_key.id = $1 AND public_key.contact_id IS NULL\n)\nSELECT id AS \"id!\" FROM upserted\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "contact",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Timestamptz",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1468b180aa29b7dd8f8d3da267abb9862cf5fbd79a48b7355cfaf7860e818b88"
+}
