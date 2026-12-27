@@ -18,20 +18,6 @@ env:
   SQLX_OFFLINE: 1
 
 jobs:
-  prepare:
-    name: Prepare
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.version.outputs.value }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-        with:
-          cache: false
-
-      - id: version
-        run: echo "value=v$(mise run version pesde)+rev.g${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-
   style:
     name: Style
     runs-on: ubuntu-latest
@@ -62,7 +48,6 @@ jobs:
   build:
     name: Build ${{ matrix.test && 'and test ' || '' }}(${{ matrix.host }}-${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    needs: [prepare]
     strategy:
       fail-fast: false
       matrix:
@@ -98,7 +83,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: pesde-debug-${{ needs.prepare.outputs.version }}-${{ matrix.host }}-${{ matrix.arch }}
+          name: pesde-debug-${{ github.sha }}-${{ matrix.host }}-${{ matrix.arch }}
           if-no-files-found: error
           path: |
             target/debug/pesde.exe

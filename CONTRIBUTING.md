@@ -69,7 +69,8 @@ Add stats endpoint to registry v2 api
 ```
 
 If your contribution changes code, please add your change to the
-`CHANGELOG.md` in the `Unreleased` header under one of these categories:
+`CHANGELOG.md` (or `crates/registry/CHANGELOG.md` for registry changes) in the
+`Unreleased` header under one of these categories:
 1. `Added`: your contribution adds new functionality
 2. `Changed`: your contribution neither adds nor removes functionality (most
 commonly, bug fixes)

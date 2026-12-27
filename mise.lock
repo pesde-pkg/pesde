@@ -11,45 +11,88 @@ specifiers = ["0.9.1"]
 default-features = "false"
 features = "rustls sqlite postgres"
 
-[[tools.jq]]
-version = "1.7"
-backend = "aqua:jqlang/jq"
-specifiers = ["1.7"]
+[[tools."github:lune-org/lune"]]
+version = "0.11.2"
+backend = "github:lune-org/lune"
+specifiers = ["0.11"]
 
-[tools.jq."platforms.linux-arm64"]
-checksum = "sha256:ab57ee39075db4a23f899d396ecef3c6e58f6aada35bfee472468210bd126940"
-url = "https://github.com/jqlang/jq/releases/download/jq-1.7/jq-linux-arm64"
-url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/124890209"
+[tools."github:lune-org/lune"."platforms.linux-arm64"]
+checksum = "sha256:54cddb21812ef229769036b63ddd69ab1fecdc66f72ee1559f5c7874bf2ec33a"
+checksum_source = "mise-versions"
+url = "https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-linux-aarch64.zip"
+url_api = "https://api.github.com/repos/lune-org/lune/releases/assets/812301556"
 
-[tools.jq."platforms.linux-arm64-musl"]
-checksum = "sha256:ab57ee39075db4a23f899d396ecef3c6e58f6aada35bfee472468210bd126940"
-url = "https://github.com/jqlang/jq/releases/download/jq-1.7/jq-linux-arm64"
-url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/124890209"
+[tools."github:lune-org/lune"."platforms.linux-arm64-musl"]
+checksum = "sha256:54cddb21812ef229769036b63ddd69ab1fecdc66f72ee1559f5c7874bf2ec33a"
+checksum_source = "mise-versions"
+url = "https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-linux-aarch64.zip"
+url_api = "https://api.github.com/repos/lune-org/lune/releases/assets/812301556"
 
-[tools.jq."platforms.linux-x64"]
-checksum = "sha256:2f312b9587b1c1eddf3a53f9a0b7d276b9b7b94576c85bda22808ca950569716"
-url = "https://github.com/jqlang/jq/releases/download/jq-1.7/jq-linux-amd64"
-url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/124890211"
+[tools."github:lune-org/lune"."platforms.linux-x64"]
+checksum = "sha256:319d7ffaca3a0c18ce3bea918f05a9c4d92baec66b9dde4b497d528bdead6b7e"
+checksum_source = "mise-versions"
+url = "https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-linux-x86_64.zip"
+url_api = "https://api.github.com/repos/lune-org/lune/releases/assets/812301563"
 
-[tools.jq."platforms.linux-x64-musl"]
-checksum = "sha256:2f312b9587b1c1eddf3a53f9a0b7d276b9b7b94576c85bda22808ca950569716"
-url = "https://github.com/jqlang/jq/releases/download/jq-1.7/jq-linux-amd64"
-url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/124890211"
+[tools."github:lune-org/lune"."platforms.linux-x64-musl"]
+checksum = "sha256:319d7ffaca3a0c18ce3bea918f05a9c4d92baec66b9dde4b497d528bdead6b7e"
+checksum_source = "mise-versions"
+url = "https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-linux-x86_64.zip"
+url_api = "https://api.github.com/repos/lune-org/lune/releases/assets/812301563"
 
-[tools.jq."platforms.macos-arm64"]
-checksum = "sha256:b8d313fd4f3bd8a0b338b9ddd1c006fccf9312dc609a20d2d6e4bad964aa99f9"
-url = "https://github.com/jqlang/jq/releases/download/jq-1.7/jq-macos-arm64"
-url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/124890230"
+[tools."github:lune-org/lune"."platforms.macos-arm64"]
+checksum = "sha256:36f4fddf552d1f18d33dfde431085a57a849f4f76b400dcaeca4d81a95557593"
+checksum_source = "mise-versions"
+url = "https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-macos-aarch64.zip"
+url_api = "https://api.github.com/repos/lune-org/lune/releases/assets/812301560"
 
-[tools.jq."platforms.macos-x64"]
-checksum = "sha256:4b4568fb5c6cbb8f1a8f640ff601c6d2bbecf9fa8f2cf796c7482e7054a01c41"
-url = "https://github.com/jqlang/jq/releases/download/jq-1.7/jq-macos-amd64"
-url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/124890229"
+[tools."github:lune-org/lune"."platforms.macos-x64"]
+checksum = "sha256:6cc504d9910ec77f0c5b06bfe3d0a3bbf0d68220115eb8a84418ec0d0f71988a"
+checksum_source = "mise-versions"
+url = "https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-macos-x86_64.zip"
+url_api = "https://api.github.com/repos/lune-org/lune/releases/assets/812301562"
 
-[tools.jq."platforms.windows-x64"]
-checksum = "sha256:2e9cc54d0a5d098e2007decec1dbb3c555ca2f5aabded7aec907fe0ffe401aab"
-url = "https://github.com/jqlang/jq/releases/download/jq-1.7/jq-windows-amd64.exe"
-url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/124890231"
+[tools."github:lune-org/lune"."platforms.windows-x64"]
+checksum = "sha256:6d57c0becb358e5865abc60a5b8c442f4a48e3882439c6e7c39f24216b623790"
+checksum_source = "mise-versions"
+url = "https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-windows-x86_64.zip"
+url_api = "https://api.github.com/repos/lune-org/lune/releases/assets/812301557"
+
+[[tools."github:ouch-org/ouch"]]
+version = "0.6.1"
+backend = "github:ouch-org/ouch"
+specifiers = ["0.6.1"]
+unsupported_platforms = ["macos-arm64"]
+
+[tools."github:ouch-org/ouch"."platforms.linux-arm64"]
+checksum = "sha256:a6ca5ec741ce5d663701680f55d3aa2b585bd91e82a61b6cb8a91e771749734a"
+url = "https://github.com/ouch-org/ouch/releases/download/0.6.1/ouch-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/ouch-org/ouch/releases/assets/248071216"
+
+[tools."github:ouch-org/ouch"."platforms.linux-arm64-musl"]
+checksum = "sha256:e1b4e730bcf0e9c3e4ecbdb28d1ac1bb8adb0ee84e8f769672c69de222659065"
+url = "https://github.com/ouch-org/ouch/releases/download/0.6.1/ouch-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/ouch-org/ouch/releases/assets/248071215"
+
+[tools."github:ouch-org/ouch"."platforms.linux-x64"]
+checksum = "sha256:4b58b8eb935cb6860242dd16706f4a0c34dadb7761f636d4e45c4c91acdf7795"
+url = "https://github.com/ouch-org/ouch/releases/download/0.6.1/ouch-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/ouch-org/ouch/releases/assets/248071207"
+
+[tools."github:ouch-org/ouch"."platforms.linux-x64-musl"]
+checksum = "sha256:3b1fcbc4c27100a9373b5c6016dffbdedf53964373b5f5512181921302c6cd2b"
+url = "https://github.com/ouch-org/ouch/releases/download/0.6.1/ouch-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/ouch-org/ouch/releases/assets/248071213"
+
+[tools."github:ouch-org/ouch"."platforms.macos-x64"]
+checksum = "sha256:41d581b61637fe8047d4f92a1977851a0657da1420fd05ad63826e7e7c7afeec"
+url = "https://github.com/ouch-org/ouch/releases/download/0.6.1/ouch-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/ouch-org/ouch/releases/assets/248071210"
+
+[tools."github:ouch-org/ouch"."platforms.windows-x64"]
+checksum = "sha256:ae40416d48f0a48031d18925728813f7970f749e5f2ed49e18a8f8b7c8a28af4"
+url = "https://github.com/ouch-org/ouch/releases/download/0.6.1/ouch-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/ouch-org/ouch/releases/assets/248071214"
 
 [[tools.node]]
 version = "26.15.1"
@@ -133,7 +176,7 @@ components = "clippy,rustfmt"
 profile = "minimal"
 
 [[tools.rust]]
-version = "nightly-2026-12-20"
+version = "nightly-2026-12-27"
 backend = "core:rust"
 specifiers = ["nightly"]
 

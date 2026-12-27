@@ -16,7 +16,11 @@ db_url = ""
 enter = { task = "sql:env" }
 postinstall = { task = "sql:env" }
 
+[env]
+REGISTRY_IMAGE = "ghcr.io/{{ get_env(name='GITHUB_REPOSITORY_OWNER', default='pesde-pkg') | lower }}/registry"
+
 [tools]
+"github:lune-org/lune" = "0.11"
 "cargo:sqlx-cli" = { version = "0.9.1", default-features = false, features = [
   "rustls",
   "sqlite",
@@ -64,13 +68,6 @@ run = "cargo clippy --all --all-targets --all-features -- -D warnings"
 [tasks."rust:test"]
 run = "cargo test --all --all-features --locked"
 
-[tasks.version]
-tools = { jq = "1.7" }
-quiet = true
-raw = true
-usage = 'arg "[crate]" default="pesde"'
-run = 'cargo metadata --format-version 1 --no-deps | jq -r ".packages[] | select(.name == env.usage_crate) | .version"'
-
 [tasks."sql:check"]
 # not a `depends` because we need 1 job since SQLx seems to have a race condition when checking multiple crates at once
 run = "mise run --jobs 1 //crates/...:sql:check"
@@ -81,34 +78,47 @@ depends = ["//crates/...:sql:prepare"]
 [tasks."sql:env"]
 depends = ["//crates/...:sql:env"]
 
-[tasks."publish:status:crate"]
-tools = { jq = "1.7" }
-quiet = true
-raw = true
-usage = '''
-arg "<crate>"
-arg "<version>"
-'''
-run = 'curl -sSL -A "pesde-ci (https://github.com/pesde-pkg/pesde)" "https://crates.io/api/v1/crates/{{usage.crate}}" | jq -r "(.versions // []) | any(.num == env.usage_version)"'
+[tasks."release:notes"]
+run = "lune run release_notes"
 
-[tasks."publish:status:image"]
-quiet = true
-raw = true
-usage = '''
-arg "<image>"
-arg "<tag>"
-'''
+[tasks."release:archive"]
+tools = { "github:ouch-org/ouch" = "0.6.1" }
+usage = """
+arg "<target>"
+arg "<archive>"
+"""
+run = 'ouch compress target/{{usage.target}}/release/pesde{% if os() == "windows" %}.exe{% endif %} {{usage.archive}}'
+
+[tasks."release:image:push"]
 shell = "bash -c"
-run = '''
-if out=$(docker manifest inspect "$usage_image:$usage_tag" 2>&1); then
-  echo true
-elif echo "$out" | grep -qiE 'no such manifest|manifest unknown|name unknown|unknown: artifact'; then
-  echo false
+usage = """
+arg "<version>"
+arg "<arch>"
+"""
+run = """
+tag="$REGISTRY_IMAGE:$usage_version-$usage_arch"
+docker load -i result
+docker tag pesde-registry:latest "$tag"
+docker push "$tag"
+"""
+
+[tasks."release:image:manifest"]
+shell = "bash -c"
+usage = 'arg "<version>"'
+run = """
+if [[ "$usage_version" == *-* ]]; then
+    channel=pre
 else
-  echo "$out" >&2
-  exit 1
+    channel=latest
 fi
-'''
+docker buildx imagetools create \\
+    -t "$REGISTRY_IMAGE:sha-$GITHUB_SHA" \\
+    -t "$REGISTRY_IMAGE:$usage_version" \\
+    -t "$REGISTRY_IMAGE:$channel" \\
+    "$REGISTRY_IMAGE:$usage_version-amd64" \\
+    "$REGISTRY_IMAGE:$usage_version-arm64"
+docker buildx imagetools inspect "$REGISTRY_IMAGE:$usage_version"
+"""
 
 [tasks."registry:build"]
 run = "nix build .#registry --print-build-logs"

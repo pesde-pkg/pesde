@@ -4,6 +4,8 @@ description: Environment setup
 inputs:
   tools:
     default: rust
+  install:
+    default: "true"
   cache:
     default: "true"
   cache-key:
@@ -16,8 +18,13 @@ runs:
       shell: bash
       run: echo "MISE_NO_HOOKS=1" >> "$GITHUB_ENV"
 
+    - if: inputs.install == 'false'
+      shell: bash
+      run: echo "MISE_TASK_RUN_AUTO_INSTALL=false" >> "$GITHUB_ENV"
+
     - uses: jdx/mise-action@v5
       with:
+        install: ${{ inputs.install }}
         install_args: ${{ inputs.tools }}
         cache: ${{ inputs.cache }}
         cache_key: "{{default}}-{{install_args_hash}}"

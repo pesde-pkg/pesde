@@ -1,4 +1,4 @@
-name: Release
+name: Release CLI
 on:
   push:
     tags:
@@ -8,8 +8,6 @@ permissions:
   contents: read
 
 env:
-  CRATE_NAME: pesde
-  BIN_NAME: pesde
   SQLX_OFFLINE: 1
 
 jobs:
@@ -17,34 +15,24 @@ jobs:
     name: Prepare
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.extract_version.outputs.bin }}
-      found: ${{ steps.publish_status.outputs.value }}
-      registry_version: ${{ steps.extract_version.outputs.registry }}
-      registry_published: ${{ steps.registry_publish_status.outputs.value }}
-      registry_image: ${{ steps.registry_image.outputs.name }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
+          tools: rust github:lune-org/lune
           cache: false
 
-      - name: Extract version
-        id: extract_version
-        run: |
-          echo "bin=$(mise run version ${{ env.CRATE_NAME }})" >> "$GITHUB_OUTPUT"
-          echo "registry=$(mise run version ${{ env.CRATE_NAME }}-registry)" >> "$GITHUB_OUTPUT"
+      - id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
-      - name: Check publish status
-        id: publish_status
-        run: echo "value=$(mise run publish:status:crate ${{ env.CRATE_NAME }} ${{ steps.extract_version.outputs.bin }})" >> "$GITHUB_OUTPUT"
+      - name: Write release notes
+        run: mise run release:notes pesde ${{ steps.version.outputs.version }} release-notes.md
 
-      - name: Get registry image name
-        id: registry_image
-        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/registry" >> "$GITHUB_OUTPUT"
-
-      - name: Get Docker image publish status
-        id: registry_publish_status
-        run: echo "value=$(mise run publish:status:image ${{ steps.registry_image.outputs.name }} ${{ steps.extract_version.outputs.registry }})" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
 
   build:
     strategy:
@@ -77,44 +65,29 @@ jobs:
     runs-on: ${{ matrix.runner }}
     name: Build for ${{ matrix.host }}-${{ matrix.arch }}
     needs: [prepare]
-    if: ${{ needs.prepare.outputs.found == 'false' }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           cache: false
 
-      - name: Set env
-        shell: bash
-        run: |
-          ARCHIVE_NAME=${{ env.BIN_NAME }}-${{ needs.prepare.outputs.version }}-${{ matrix.host }}-${{ matrix.arch }}
-
-          echo "ARCHIVE_NAME=$ARCHIVE_NAME" >> $GITHUB_ENV
-
       - name: Build
-        run: cargo build --bin ${{ env.CRATE_NAME }} --all-features --release --target ${{ matrix.target }} --locked
+        run: cargo build --bin pesde --all-features --release --target ${{ matrix.target }} --locked
 
       - name: Archive
-        shell: bash
-        run: |
-          if [ "${{ matrix.host }}" = "windows" ]; then
-            mv target/${{ matrix.target }}/release/${{ env.BIN_NAME }}.exe ${{ env.BIN_NAME }}.exe
-            7z a ${{ env.ARCHIVE_NAME }}.zip ${{ env.BIN_NAME }}.exe
-          else
-            mv target/${{ matrix.target }}/release/${{ env.BIN_NAME }} ${{ env.BIN_NAME }}
-            zip -r ${{ env.ARCHIVE_NAME }}.zip ${{ env.BIN_NAME }}
-          fi
+        run: mise run release:archive ${{ matrix.target }} pesde-${{ needs.prepare.outputs.version }}-${{ matrix.host }}-${{ matrix.arch }}.zip
 
       - name: Upload zip artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.ARCHIVE_NAME }}.zip
-          path: ${{ env.ARCHIVE_NAME }}.zip
+          name: pesde-${{ needs.prepare.outputs.version }}-${{ matrix.host }}-${{ matrix.arch }}.zip
+          path: "*.zip"
+          if-no-files-found: error
 
   publish:
     name: Publish to crates.io
     runs-on: ubuntu-latest
-    needs: [prepare, build]
+    needs: [build]
     environment: crates-io
     permissions:
       contents: read
@@ -141,108 +114,21 @@ jobs:
       contents: write
     needs: [prepare, publish]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
-          fetch-depth: 0
+          name: release-notes
+
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
           pattern: "*.zip"
 
-      - name: Check if CLI version is pre-release
-        id: is_prerelease
-        shell: bash
-        run: |
-          if [[ "${{ needs.prepare.outputs.version }}" == *"-"* ]]; then
-            echo "value=true" >> $GITHUB_OUTPUT
-          else
-            echo "value=false" >> $GITHUB_OUTPUT
-          fi
-
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:
-          name: v${{ needs.prepare.outputs.version }}
           draft: true
-          prerelease: ${{ steps.is_prerelease.outputs.value }}
+          body_path: release-notes.md
+          prerelease: ${{ contains(needs.prepare.outputs.version, '-') }}
           files: artifacts/*
-
-  build-registry-image:
-    name: Build registry image (${{ matrix.arch }})
-    needs: [prepare]
-    if: ${{ needs.prepare.outputs.registry_published == 'false' }}
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      matrix:
-        include:
-          - runner: ubuntu-latest
-            arch: amd64
-
-          - runner: ubuntu-24.04-arm
-            arch: arm64
-    runs-on: ${{ matrix.runner }}
-    env:
-      IMAGE: ${{ needs.prepare.outputs.registry_image }}:${{ needs.prepare.outputs.registry_version }}-${{ matrix.arch }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: cachix/install-nix-action@v32
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build image
-        run: nix build .#registry-image --print-build-logs
-
-      - name: Log into the Container registry
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Push image
-        run: |
-          docker load -i result
-          docker tag pesde-registry:latest "$IMAGE"
-          docker push "$IMAGE"
-
-  publish-registry-image:
-    name: Publish Docker image
-    runs-on: ubuntu-latest
-    needs: [prepare, build-registry-image]
-    permissions:
-      contents: read
-      packages: write
-    env:
-      IMAGE: ${{ needs.prepare.outputs.registry_image }}
-      VERSION: ${{ needs.prepare.outputs.registry_version }}
-    steps:
-      - name: Log into the Container registry
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Create manifest list and push
-        run: |
-          if [[ "$VERSION" == *"-"* ]]; then
-            TAG="pre"
-          else
-            TAG="latest"
-          fi
-          docker buildx imagetools create \
-            -t "$IMAGE:sha-${GITHUB_SHA}" \
-            -t "$IMAGE:$VERSION" \
-            -t "$IMAGE:$TAG" \
-            "$IMAGE:$VERSION-amd64" \
-            "$IMAGE:$VERSION-arm64"
-
-      - name: Inspect image
-        run: docker buildx imagetools inspect "$IMAGE:$VERSION"
+          fail_on_unmatched_files: true
